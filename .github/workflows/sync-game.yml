@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch build
         run: |
-          curl -fL --retry 3 -o index.html.tmp "https://aka.doubaocdn.com/s/eIXR2VNldU"
+          curl -fL --retry 3 -o index.html.tmp "https://aka.doubaocdn.com/s/bVczzErxWi"
           test -s index.html.tmp
           head -c 120 index.html.tmp
           mv index.html.tmp index.html
@@ -26,5 +26,5 @@ jobs:
           git config user.name "starblade-bot"
           git config user.email "bot@users.noreply.github.com"
           git add index.html
-          git diff --cached --quiet || git commit -m "feat: 动态视野拉远 + 怪群分离入画 + BOSS 三形态 + 震动 + 下一局目标（v2.3）"
+          git diff --cached --quiet || git commit -m "feat: 结算金币重做 + 星核成长 + 节奏锚点与深渊祭坛 + 死亡归因（v2.4）"
           git push
