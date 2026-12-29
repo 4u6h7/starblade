@@ -427,7 +427,7 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
 
 <div class="hud comboWrap" id="comboWrap">
   <div class="n" id="comboN">0</div>
-  <div class="t">COMBO</div>
+  <div class="t">连击</div>
   <div class="b" id="comboBonus">伤害 +0%</div>
 </div>
 
@@ -543,16 +543,16 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
 <!-- ===== 升级三选一 ===== -->
 <div class="overlay" id="levelOverlay">
   <div class="panel wide">
-    <div class="kicker">LEVEL UP</div>
-    <h1>选择<span>强化</span></h1>
+    <div class="kicker" id="lvKicker">LEVEL UP</div>
+    <h1 id="lvTitle">选择<span>强化</span></h1>
     <div class="tiny" id="lvTop">等级 2 · 武器 星刃 Lv.1</div>
     <div class="cards" id="cards" style="margin-top:10px"></div>
-    <div class="lvTools">
+    <div class="lvTools" id="lvTools">
       <button class="ghost" id="rerollBtn">重抽（3）</button>
       <button class="ghost" id="banishBtn">放弃（1）</button>
       <button class="ghost" id="healBtn">换 15 金币 + 回复</button>
     </div>
-    <div class="tiny">按 1 / 2 / 3 选择 · R 重抽 · B 放弃</div>
+    <div class="tiny" id="lvHint">按 1 / 2 / 3 选择 · R 重抽 · B 放弃</div>
   </div>
 </div>
 
@@ -1002,6 +1002,9 @@ let chainsFx = [];
 let bossRef = null;
 let runT = 0, kills = 0, coinsRun = 0, level = 1, xp = 0, xpNeed = 12;
 let combo = 0, comboTimer = 0, maxCombo = 0;
+/* v2.4：结算金币、星核、受伤归因、节奏锚点 */
+let coreStacks = 0, bonusCoins = 0, dmgLog = [], anchorsDone = {}, altarMode = false;
+const DMG_SRC = { grunt:'群怪', mini:'分裂体', charger:'冲锋兽', shooter:'射手', shield:'盾卫', elite:'精英', boss:'深渊母体', bullet:'弹幕', unknown:'未知' };
 let state = 'menu', mode = 'standard', diffKey = 'easy', charKey = 'star', weaponKey = 'blade';
 let weaponLv = 1, evolved = false, passLv = {};
 let fireClock = 0, spawnClock = 0, eliteClock = 0, tideClock = 300, bossClock = 0;
@@ -1126,6 +1129,12 @@ function toast(html, ms) {
   el.classList.add('on');
   clearTimeout(toast._t);
   toast._t = setTimeout(() => el.classList.remove('on'), ms || 1500);
+}
+function toastHide() {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  clearTimeout(toast._t);
+  el.classList.remove('on');
 }
 /* ---------------- 6. 数值 / 卡池 / 战斗 ---------------- */
 function computeStats() {
@@ -1252,12 +1261,39 @@ function pickCards() {
 const banished = new Set();
 function openLevelUp() {
   state = 'levelup';
+  toastHide();
   activeCards = pickCards();
   renderCards();
+  document.getElementById('lvKicker').textContent = 'LEVEL UP';
+  document.getElementById('lvTitle').innerHTML = '选择<span>强化</span>';
+  document.getElementById('lvTools').style.display = '';
+  document.getElementById('lvHint').textContent = coarse ? '点卡片选择' : '按 1 / 2 / 3 选择 · R 重抽 · B 放弃';
   document.getElementById('lvTop').textContent = '等级 ' + level + ' · ' + currentWeaponName() + ' Lv.' + weaponLv + (evolved ? '（已进化）' : '');
   showOverlay(document.getElementById('levelOverlay'), true);
   sfx(660, 0.1, 'triangle', 0.05, 990);
 }
+/* 6:00 深渊祭坛：三选一，不消耗重抽/放弃 */
+function openAltar() {
+  if (state !== 'playing') return;
+  altarMode = true;
+  state = 'levelup';
+  toastHide();
+  activeCards = [
+    { kind:'altar', key:'clear',  icon:'✹', title:'星环清场', body:'对全场敌人造成其 55% 当前生命的伤害，精英与母体减半。', lv:'祭坛' },
+    { kind:'altar', key:'heal',   icon:'❈', title:'深渊回响', body:'回复 55% 生命，并获得 2.5 秒无敌。', lv:'祭坛' },
+    { kind:'altar', key:'lvl',    icon:'✧', title:'星髓灌注', body:'等级 +2，并掉落一圈经验宝石。', lv:'祭坛' }
+  ];
+  renderCards();
+  document.getElementById('lvKicker').textContent = 'ALTAR · 6:00';
+  document.getElementById('lvTitle').innerHTML = '深渊<span>祭坛</span>';
+  document.getElementById('lvTools').style.display = 'none';
+  document.getElementById('lvHint').textContent = coarse ? '点卡片选择，不消耗重抽' : '按 1 / 2 / 3 选择，不消耗重抽';
+  document.getElementById('lvTop').textContent = '一次性馈赠 · 三种奖励选其一';
+  showOverlay(document.getElementById('levelOverlay'), true);
+  sfx(300, 0.4, 'triangle', 0.07, 520);
+  haptic([30, 50, 30]);
+}
+
 function renderCards() {
   const box = document.getElementById('cards');
   box.innerHTML = '';
@@ -1268,10 +1304,12 @@ function renderCards() {
     el.addEventListener('click', () => takeCard(i));
     box.appendChild(el);
   });
-  document.getElementById('rerollBtn').textContent = '重抽（' + rerolls + '）';
-  document.getElementById('banishBtn').textContent = '放弃（' + banishes + '）';
-  document.getElementById('rerollBtn').disabled = rerolls <= 0;
-  document.getElementById('banishBtn').disabled = banishes <= 0;
+  const rr = document.getElementById('rerollBtn'), bn = document.getElementById('banishBtn'), hb = document.getElementById('healBtn');
+  rr.textContent = '重抽（' + rerolls + '）';
+  bn.textContent = '放弃（' + banishes + '）';
+  rr.disabled = altarMode || rerolls <= 0;
+  bn.disabled = altarMode || banishes <= 0;
+  if (hb) hb.disabled = altarMode;
 }
 function takeCard(i) {
   if (state !== 'levelup' || !activeCards[i]) return;
@@ -1287,27 +1325,58 @@ function takeCard(i) {
     shakeBy(14);
     sfx(520, 0.5, 'triangle', 0.09, 1040);
     for (let k = 0; k < 3; k++) setTimeout(() => sfx(780 + k * 200, 0.2, 'sine', 0.06, 1200 + k * 300), k * 110);
+  } else if (c.kind === 'altar') {
+    if (c.key === 'clear') {
+      let hit = 0;
+      for (const e of enemies) {
+        if (e.dead || e.hp <= 0) continue;
+        const frac = (e.boss || e.type === 'elite') ? 0.25 : 0.55;
+        e.hp -= e.maxHp * frac;
+        addText(e.x, e.y - e.r - 6, '清场', [255, 226, 130], 12);
+        addPart(e.x, e.y, [255, 226, 130], 6, 0.8);
+        hit++;
+        if (e.hp <= 0) killEnemy(e);
+      }
+      addRing(player.x, player.y, [255, 226, 130], Math.max(VW, VH) / cam.zoom, 8);
+      shakeBy(16); hitstop = Math.max(hitstop, 0.05);
+      toast('清场 ' + hit + ' 个目标', 1200);
+    } else if (c.key === 'heal') {
+      player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.55);
+      player.iframe = Math.max(player.iframe, 2.5);
+      addRing(player.x, player.y, [130, 255, 190], 60, 4);
+    } else {
+      level += 2;
+      xpNeed = Math.round(8 + level * 4.4 + Math.pow(level, 1.7) * 0.42);
+      xp = 0;
+      for (let i = 0; i < 12; i++) {
+        const a = i * TAU / 12;
+        spawnGem(player.x + Math.cos(a) * 120, player.y + Math.sin(a) * 120, true);
+      }
+      addRing(player.x, player.y, [190, 230, 255], 70, 4);
+    }
+    refreshStats();
   } else if (c.kind === 'coin') {
-    coinsRun += 18 + level * 3;
+    bonusCoins += 18 + level * 3;
   } else {
     player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.35);
-    coinsRun += 8;
+    bonusCoins += 8;
   }
   refreshStats();
+  altarMode = false;
   showOverlay(document.getElementById('levelOverlay'), false);
   state = 'playing';
   updateHud();
   sfx(840, 0.1, 'sine', 0.05, 1180);
 }
 function reroll() {
-  if (state !== 'levelup' || rerolls <= 0) return;
+  if (state !== 'levelup' || altarMode || rerolls <= 0) return;
   rerolls--;
   activeCards = pickCards();
   renderCards();
   sfx(520, 0.08, 'sine', 0.04, 700);
 }
 function banish() {
-  if (state !== 'levelup' || banishes <= 0) return;
+  if (state !== 'levelup' || altarMode || banishes <= 0) return;
   banishes--;
   activeCards.forEach(c => {
     if (c.kind === 'passive' && c.key) banished.add('passive:' + c.key);
@@ -1317,9 +1386,9 @@ function banish() {
   sfx(300, 0.1, 'sine', 0.04, 200);
 }
 function healCard() {
-  if (state !== 'levelup') return;
+  if (state !== 'levelup' || altarMode) return;
   player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.4);
-  coinsRun += 15;
+  bonusCoins += 15;
   showOverlay(document.getElementById('levelOverlay'), false);
   state = 'playing';
   updateHud();
@@ -1327,11 +1396,18 @@ function healCard() {
 }
 
 function currentWeaponName() { return WEAPONS[weaponKey].name; }
+function coreMul() { return 1 + coreStacks * 0.03; }
+/* 结算金币：击杀量 + 存活时长 + 事件赏金，再乘难度与幸运 */
+function settleCoins() {
+  const d = DIFFS[diffKey] || { coin: 1 };
+  const raw = 20 + kills * 0.55 + (runT / 60) * 95 + bonusCoins;
+  return Math.max(0, Math.round(raw * d.coin * stats.luck));
+}
 function comboMul() { return 1 + Math.min(0.40, Math.floor(combo / 10) * 0.02); }
 
 function fireWeapon() {
   const w = WEAPONS[weaponKey];
-  const dmgBase = stats.dmg * comboMul() * rand(0.94, 1.06);
+  const dmgBase = stats.dmg * comboMul() * coreMul() * rand(0.94, 1.06);
   const r = 11 * stats.range;
   let closest = null, cd = 1e9;
   for (const e of enemies) {
@@ -1466,11 +1542,6 @@ function killEnemy(e) {
   combo++;
   comboTimer = 1.6;
   if (combo > maxCombo) maxCombo = combo;
-  const d = DIFFS[diffKey];
-  const bonus = Math.min(2, Math.floor(combo / 30) * 0.5);
-  const baseCoin = e.boss ? 120 : e.type === 'elite' ? 5 : e.type === 'mini' ? 0.6 : 1;
-  const gain = Math.max(1, Math.round((baseCoin + bonus) * d.coin * stats.luck));
-  coinsRun += gain;
   const gemN = e.boss ? 26 : e.type === 'elite' ? 8 : e.type === 'mini' ? 1 : 3;
   for (let i = 0; i < gemN; i++) spawnGem(e.x + rand(-16, 16), e.y + rand(-16, 16), e.boss || e.type === 'elite');
   addPart(e.x, e.y, e.color, e.boss ? 60 : e.type === 'elite' ? 22 : 9, e.boss ? 2 : 1);
@@ -1498,10 +1569,11 @@ function haptic(p) {
   try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {}
 }
 let godMode = false;
-function hurtPlayer(dmg) {
+function hurtPlayer(dmg, src) {
   if (godMode) return;
   if (player.iframe > 0 || state !== 'playing') return;
-  if (window.__sb && window.__sb.god) return;
+  dmgLog.push({ src: src || 'unknown', dmg: Math.round(dmg), t: runT });
+  if (dmgLog.length > 40) dmgLog.shift();
   const d = dmg * (1 - stats.armor);
   player.hp -= d;
   player.iframe = 0.60;
@@ -1702,7 +1774,7 @@ function updateEnemies(dt) {
     /* 接触伤害 */
     if (dist < e.r + player.r) {
       e.cd2 = (e.cd2 || 0);
-      if (e.cd2 <= 0) { e.cd2 = 0.7; hurtPlayer(e.dmg); }
+      if (e.cd2 <= 0) { e.cd2 = 0.7; hurtPlayer(e.dmg, e.type); }
     }
     if (e.cd2 > 0) e.cd2 -= dt;
   }
@@ -1710,10 +1782,40 @@ function updateEnemies(dt) {
 /* ---------------- 8. 主更新 ---------------- */
 let novaClock = 1.1, bossSpawned = false, hudClock = 0, tideNo = 0, willClock = 30;
 
+/* 固定节奏锚点：让 12 分钟有可预期的五个阶段 */
+function chestDrop() {
+  toast('<b>补给箱</b> · 免费升级 + 一圈经验', 1900);
+  haptic([20, 40, 20]);
+  for (let i = 0; i < 14; i++) {
+    const a = i * TAU / 14;
+    spawnGem(player.x + Math.cos(a) * rand(90, 150), player.y + Math.sin(a) * rand(90, 150), true);
+  }
+  addRing(player.x, player.y, [255, 210, 120], 90, 5);
+  if (level < MAX_LEVEL) addXp(Math.max(1, xpNeed - xp));
+}
+const ANCHORS = [
+  { t: 90,  id:'a1', run() { spawnEnemy('elite', { angle: rand(0, TAU), radius: 330 }); toast('<b>1:30</b> · 精英入画', 1500); haptic(25); } },
+  { t: 180, id:'a2', run() { chestDrop(); } },
+  { t: 360, id:'a3', run() { openAltar(); } },
+  { t: 540, id:'a4', run() {
+      for (let i = 0; i < 2; i++) spawnEnemy('elite', { angle: rand(0, TAU), radius: 300 });
+      toast('<b>9:00</b> · 双精英压境', 1500); haptic([25, 45, 25]);
+    } }
+];
+
 function updateRun(dt) {
   runT += dt;
+  for (const a of ANCHORS) {
+    if (anchorsDone[a.id] || runT < a.t) continue;
+    if (state !== 'playing') break;   /* 正在选卡，等面板关闭后再触发 */
+    anchorsDone[a.id] = true;
+    a.run();
+  }
   sfxTokens = Math.min(6, sfxTokens + dt * 9);
-  if (comboTimer > 0) { comboTimer -= dt; if (comboTimer <= 0) combo = 0; }
+  if (comboTimer > 0) {
+    comboTimer -= dt;
+    if (comboTimer <= 0 && combo > 0) { combo = combo >= 20 ? Math.floor(combo * 0.7) : 0; comboTimer = 0.5; }
+  }
   if (player.iframe > 0) player.iframe -= dt;
   if (stats.regen) player.hp = Math.min(player.maxHp, player.hp + stats.regen * dt);
   if (hitFlash > 0) hitFlash -= dt * 3.4;
@@ -1937,7 +2039,7 @@ function updateEnemyBullets(dt) {
     if (b.life <= 0) { ebullets.splice(i, 1); continue; }
     if (hypot(b.x - player.x, b.y - player.y) < player.r + b.r) {
       ebullets.splice(i, 1);
-      hurtPlayer(b.dmg);
+      hurtPlayer(b.dmg, 'bullet');
       continue;
     }
   }
@@ -1966,9 +2068,16 @@ const MAX_LEVEL = 60;
 function addXp(v) {
   xp += v;
   while (xp >= xpNeed && state === 'playing') {
-    if (level >= MAX_LEVEL) {          /* 满级后经验折算星尘金币 */
-      coinsRun += Math.max(1, Math.floor(xp / 45));
-      xp = 0; xpNeed = 12;
+    if (level >= MAX_LEVEL) {          /* 满级后每级转为一层星核：全局伤害 +3%，经验需求 ×1.35 */
+      coreStacks++;
+      xp = 0;
+      xpNeed = Math.round(xpNeed * 1.35);
+      addRing(player.x, player.y, [255, 226, 130], 26, 3);
+      addText(player.x, player.y - 34, '星核 +' + coreStacks, [255, 226, 130], 15);
+      toast('<b>星核 ' + coreStacks + '</b> · 全局伤害 +' + (coreStacks * 3) + '%', 1300);
+      haptic(12);
+      sfx(880, 0.12, 'sine', 0.05, 1320);
+      updateHud();
       return;
     }
     xp -= xpNeed;
@@ -2403,17 +2512,20 @@ const ui = {
 function showOverlay(el, on) { if (el) el.classList.toggle('show', on); }
 function updateHud() {
   ui.kill.textContent = kills;
+  coinsRun = settleCoins();
   ui.coin.textContent = coinsRun;
-  ui.level.textContent = level;
+  ui.level.textContent = level + (coreStacks ? '·' + coreStacks : '');
   ui.time.textContent = fmtTime(runT);
   ui.hpBar.style.width = clamp(player.hp / player.maxHp * 100, 0, 100) + '%';
   ui.xpBar.style.width = clamp(xp / xpNeed * 100, 0, 100) + '%';
   ui.hpText.textContent = Math.max(0, Math.ceil(player.hp)) + ' / ' + Math.round(player.maxHp);
-  ui.xpText.textContent = xp + ' / ' + xpNeed;
+  ui.xpText.textContent = level >= MAX_LEVEL ? ('星核 ' + coreStacks + ' · ' + Math.round(clamp(xp / xpNeed, 0, 1) * 100) + '%') : (xp + ' / ' + xpNeed);
   if (combo >= 10) {
     ui.comboWrap.classList.add('on');
     ui.comboN.textContent = combo;
-    ui.comboBonus.textContent = '伤害 +' + Math.round((comboMul() - 1) * 100) + '%';
+    const atCap = comboMul() >= 1.399;
+    ui.comboBonus.textContent = '伤害 ×' + comboMul().toFixed(2)
+      + (atCap && comboTimer >= 0.55 ? ' · 已满' : comboTimer < 0.55 ? ' · 断连中' : ' · ' + comboTimer.toFixed(1) + 's');
   } else ui.comboWrap.classList.remove('on');
   if (bossRef && !bossRef.dead) {
     ui.bossWrap.classList.add('on');
@@ -2624,6 +2736,7 @@ function resetRun() {
 
   runT = 0; kills = 0; coinsRun = 0; level = 1; xp = 0; xpNeed = 12;
   combo = 0; comboTimer = 0; maxCombo = 0;
+  coreStacks = 0; bonusCoins = 0; dmgLog = []; anchorsDone = {}; altarMode = false;
   weaponLv = 1; evolved = false; passLv = {}; banished.clear();
   rerolls = 3; banishes = 1; reviveUsed = false;
   fireClock = 0; spawnClock = 0; eliteClock = 14; tideClock = 300; bossClock = 0;
@@ -2700,6 +2813,8 @@ function endRun(cleared, note) {
   if (state === 'dead' || state === 'menu') return;
   state = 'dead';
   texts.length = 0;
+  altarMode = false;
+  coinsRun = settleCoins();
   const gainedAch = recordRun(cleared, note);
   const coinGain = Math.round(coinsRun);
   save.coins += coinGain;
@@ -2710,13 +2825,25 @@ function endRun(cleared, note) {
   document.getElementById('finalKills').textContent = kills;
   document.getElementById('finalCoins').textContent = '+' + coinGain;
   document.getElementById('finalLevel').textContent = level;
+  toastHide();
   nextGoalText(cleared);
   const noteEl = document.getElementById('endNote');
+  const dcfg = DIFFS[diffKey] || { coin: 1 };
+  const killPart = Math.round(kills * 0.55), timePart = Math.round(runT / 60 * 95);
+  const recent = dmgLog.filter(x => runT - x.t <= 6);
+  const tally = {};
+  for (const x of recent) tally[x.src] = (tally[x.src] || 0) + 1;
+  const cause = Object.keys(tally).sort((a, b) => tally[b] - tally[a]).slice(0, 2)
+    .map(k => (DMG_SRC[k] || '其他') + '×' + tally[k]).join('、');
   noteEl.innerHTML = (note ? note + ' · ' : '') + '武器 ' + currentWeaponName() + ' Lv.' + weaponLv + (evolved ? ' · 已进化' : '') + ' · 最高连击 ' + maxCombo +
+    (coreStacks ? ' · 星核 ' + coreStacks + ' 层' : '') +
+    '<br>金币构成：击杀 +' + killPart + ' · 时长 +' + timePart + (bonusCoins ? ' · 事件 +' + Math.round(bonusCoins) : '') + ' · 难度 ×' + dcfg.coin +
+    (cleared ? '' : (cause ? '<br>致命伤害来自 ' + cause : '')) +
     (gainedAch.length ? '<br>新成就：' + gainedAch.join('、') : '');
   renderShop(document.getElementById('endShop'));
   showOverlay(ui.endOv, true);
   ui.bossWrap.classList.remove('on');
+  ui.comboWrap.classList.remove('on');
   sfx(cleared ? 660 : 330, 0.3, 'triangle', 0.06, cleared ? 990 : 110);
   setTimeout(() => sfx(cleared ? 880 : 220, 0.35, 'triangle', 0.05, cleared ? 1320 : 82), 130);
 }
@@ -2890,6 +3017,7 @@ window.__sb = {
       kills, coinsRun, time: +runT.toFixed(1), hp: Math.round(player.hp), maxHp: player.maxHp,
       enemies: enemies.length, projs: projs.length, gems: gems.length, combo, maxCombo,
       passives: Object.assign({}, passLv),
+      core: coreStacks, bonus: Math.round(bonusCoins), anchors: Object.keys(anchorsDone),
       zoom: +cam.zoom.toFixed(3), baseZoom: +cam.baseZoom.toFixed(3),
       bossPh: (enemies.find(e => e.type === 'boss') || {}).ph || 0,
       onScreen: enemies.filter(e => Math.abs(e.x - player.x) < VW / cam.zoom / 2 && Math.abs(e.y - player.y) < VH / cam.zoom / 2).length
@@ -2923,6 +3051,7 @@ window.__sb = {
       player: {x: Math.round(player.x), y: Math.round(player.y)},
       list: enemies.slice(0, 6).map(e => ({t: e.type, x: Math.round(e.x), y: Math.round(e.y), r: Math.round(e.r), dead: !!e.dead, hp: Math.round(e.hp)})) };
   },
+  altar() { openAltar(); return state; },
   dmgBoss(f) { const b = enemies.find(e => e.type === 'boss'); if (!b) return 'no-boss'; b.hp = Math.max(1, b.hp - b.maxHp * (f || 0.4)); return b.hp; }
 };
 
