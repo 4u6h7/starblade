@@ -390,6 +390,19 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
 #app.compact .opt small{font-size:9.5px;}
 #app.compact .mFoot{padding:7px 12px;}
 #app.compact .mFoot button{padding:10px;}
+
+/* 结算页下一局目标 */
+.nextGoal { display: block; margin-top: 10px; font-size: 12px; line-height: 1.75; color: #b8c6d8; }
+.nextGoal:empty { display: none; }
+.nextGoal > b { display: block; margin-bottom: 3px; font-size: 11px; letter-spacing: .12em; color: #ffd479; font-weight: 800; }
+.nextGoal span { display: block; }
+.nextGoal span { color: #dfe9f5; }
+.nextGoal span b { color: #ffd479; font-weight: 800; }
+
+/* BOSS 血条下移，避免压住顶部击杀/金币/等级数值 */
+.bossWrap{top:62px;}
+@media (max-height:520px){ .bossWrap{top:54px;} }
+@media (max-width:560px){ .bossWrap{top:56px;} }
 </style>
 </head>
 <body>
@@ -505,6 +518,12 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
       </div>
       <textarea class="dataBox" id="dataBox" placeholder="存档码会出现在这里；也可以把存档码粘贴到这里再点“导入存档码”。"></textarea>
       <div class="row"><label class="opt" style="padding:8px 14px;cursor:pointer"><b style="display:inline;font-size:12px">选择存档文件</b><input type="file" id="fileInput" accept=".json,.txt,application/json" style="display:none"></label></div>
+      <div class="secTitle" style="margin-top:14px">手感与画面</div>
+      <div class="row">
+        <button class="ghost" id="tglHaptic">震动反馈：开</button>
+        <button class="ghost" id="tglZoom">视野随时间拉远：开</button>
+      </div>
+      <p class="sub2" style="margin-top:6px">震动只在安卓浏览器生效（iOS 网页不支持振动）。若拉远镜头让你不适，可在此关闭。</p>
       <div class="tiny" id="dataFoot">导出内容包含版本号，可用于同版本或更高版本导入。</div>
     </div>
 
@@ -563,6 +582,7 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
       <div class="stat"><small>等级</small><b id="finalLevel">1</b></div>
     </div>
     <div class="tiny" id="endNote"></div>
+    <div class="nextGoal" id="nextGoal"></div>
     <div class="shop" id="endShop" style="margin-top:12px"></div>
     <div class="row">
       <button id="againBtn">再来一局</button>
@@ -676,7 +696,7 @@ const defaultSave = () => ({
     endless:   { kills:0, time:0, cleared:false }
   },
   history: [],
-  settings: { sound:true, glow:true },
+  settings: { sound:true, glow:true, haptic:true, zoomDrift:true },
   sel: { mode:'standard', diff:'easy', char:'star', weapon:'blade' }
 });
 
@@ -815,6 +835,16 @@ function toLogical(sx, sy) {
   return { x: (m.d * dx - m.c * dy) / det, y: (-m.b * dx + m.a * dy) / det };
 }
 
+/* 视野随时间拉远：开局紧凑近景，越打越开阔，能同时看到更多怪 */
+function zoomFactor() {
+  if (save && save.settings && save.settings.zoomDrift === false) return 1;
+  const t = Math.max(0, runT);
+  const k = clamp((t - 40) / 620, 0, 1);       /* 0:40 起变化，11:00 到位 */
+  const e = k * k * (3 - 2 * k);
+  let f = 1 - 0.24 * e;
+  if (mode === 'endless') f -= Math.min(0.14, Math.max(0, t - 660) / 1500 * 0.14);
+  return f;
+}
 function resize() {
   DPR = Math.min(window.devicePixelRatio || 1, 2);
   const size = applyLayout();
@@ -826,7 +856,8 @@ function resize() {
   joyCanvas.style.width = VW + 'px'; joyCanvas.style.height = VH + 'px';
   joyCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
   document.getElementById('app').classList.toggle('compact', VH < 470);
-  cam.zoom = coarse && VW > VH ? 0.92 : (VW < 640 ? 0.84 : (VW > 1500 ? 1.06 : 1));
+  cam.baseZoom = coarse && VW > VH ? 0.92 : (VW < 640 ? 0.84 : (VW > 1500 ? 1.06 : 1));
+  cam.zoom = cam.baseZoom * zoomFactor();
   const rb = document.getElementById('rotBtn');
   if (rb) rb.style.display = coarse ? '' : 'none';
   const mr = document.getElementById('mRot');
@@ -854,6 +885,8 @@ function chooseLandscape(on) {
 let touchSkipUntil = 0;
 function joyStart(x, y, id) {
   if (input.joyActive) return;
+  const b = joyBasePoint();
+  if (Math.hypot(x - b.x, y - b.y) < 112) { x = b.x; y = b.y; }
   input.joyId = id; input.joyActive = true;
   input.jox = x; input.joy0 = y;
   input.jdx = 0; input.jdy = 0; input.jmag = 0;
@@ -959,7 +992,7 @@ window.addEventListener('blur', () => { if (state === 'playing') pauseGame(); })
 document.addEventListener('visibilitychange', () => { if (document.hidden && state === 'playing') pauseGame(); });
 
 /* ---------------- 4. 世界与相机 ---------------- */
-const cam = { x: 0, y: 0, zoom: 1, shake: 0, sx: 0, sy: 0 };
+const cam = { x: 0, y: 0, zoom: 1, baseZoom: 1, shake: 0, sx: 0, sy: 0 };
 const player = {
   x: 0, y: 0, r: 15, hp: 120, maxHp: 120, iframe: 0,
   vx: 0, vy: 0, facing: 0, moving: false, walk: 0
@@ -1015,7 +1048,7 @@ function spawnEnemy(type, opt) {
   else if (opt && opt.radius) { x = cam.x + Math.cos(a) * opt.radius; y = cam.y + Math.sin(a) * opt.radius; }
   else {
     /* 视野外 1.06 倍半径处生成：保证敌方先进画面再被击杀，任何屏幕比例都成立 */
-    const sr = Math.max(halfW, halfH) * rand(1.0, 1.05);
+    const sr = Math.max(300, Math.max(halfW, halfH) * rand(0.86, 0.94));
     x = cam.x + Math.cos(a) * sr;
     y = cam.y + Math.sin(a) * sr;
   }
@@ -1029,6 +1062,7 @@ function spawnEnemy(type, opt) {
     phase: rand(0, TAU), hitFlash: 0, dead: false, facing: a + Math.PI,
     slowT: 0, slowAmt: 0, kx: 0, ky: 0, cd: rand(0.4, 1.6),
     stateT: 0, mode: 0, shieldAng: rand(0, TAU), boss: type === 'boss',
+    ph: 1, atk: 0, spiralT: 0, spiralAng: 0, teleT: 0, dashT: 0, dvx: 0, dvy: 0,
     born: 0
   };
   if (type === 'boss') {
@@ -1037,9 +1071,11 @@ function spawnEnemy(type, opt) {
     bossRef = e;
     document.getElementById('bossWrap').classList.add('on');
     toast('<b>深渊母体</b> 降临', 2200);
+    haptic([45, 70, 45]);
     sfx(80, 0.9, 'sawtooth', 0.09, 40);
   }
   enemies.push(e);
+  if (type !== 'boss' && type !== 'mini') addRing(e.x, e.y, T.color, e.r * 2.2, 1);
   return e;
 }
 function pickSpawnType() {
@@ -1247,6 +1283,7 @@ function takeCard(i) {
   } else if (c.kind === 'evo') {
     evolved = true;
     toast('<b>' + WEAPONS[weaponKey].evo.name + '</b> 进化完成', 2000);
+    haptic([20, 35, 40]);
     shakeBy(14);
     sfx(520, 0.5, 'triangle', 0.09, 1040);
     for (let k = 0; k < 3; k++) setTimeout(() => sfx(780 + k * 200, 0.2, 'sine', 0.06, 1200 + k * 300), k * 110);
@@ -1306,7 +1343,7 @@ function fireWeapon() {
   if (closest) base = Math.atan2(closest.y - player.y, closest.x - player.x);
   player.facing = base;
 
-  const reach = clamp(Math.min(VW, VH) / cam.zoom * 0.60, 210, 520);
+  const reach = clamp(Math.min(VW, VH) / cam.zoom * 0.60, 210, 760);
   if (weaponKey === 'blade') {
     const count = (evolved ? 3 : 1) + (weaponLv >= 3 ? 1 : 0) + (weaponLv >= 5 ? 1 : 0);
     const gap = evolved ? 0.22 : 0.16;
@@ -1454,7 +1491,15 @@ function killEnemy(e) {
   }
   updateHud();
 }
+/* 触觉反馈：安卓浏览器有效，iOS 网页无振动 API 会自动跳过 */
+function haptic(p) {
+  if (!coarse) return;
+  if (save && save.settings && save.settings.haptic === false) return;
+  try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {}
+}
+let godMode = false;
 function hurtPlayer(dmg) {
+  if (godMode) return;
   if (player.iframe > 0 || state !== 'playing') return;
   if (window.__sb && window.__sb.god) return;
   const d = dmg * (1 - stats.armor);
@@ -1462,6 +1507,7 @@ function hurtPlayer(dmg) {
   player.iframe = 0.60;
   hitFlash = 0.30;
   shakeBy(8);
+  haptic(28);
   sfx(150, 0.16, 'sawtooth', 0.05, 70);
   addPart(player.x, player.y, [255, 90, 120], 10, 1.1);
   const ang = Math.atan2(cam.y - player.y, cam.x - player.x);
@@ -1485,7 +1531,46 @@ function hurtPlayer(dmg) {
 }
 
 /* ---------------- 7. 敌人 AI ---------------- */
+/* 群体分离：否则几十只怪会叠成一个点，看上去像空场、伤害还叠在玩家身上 */
+const sepGrid = new Map();
+function separateEnemies() {
+  if (enemies.length < 3) return;
+  const CELL = 46;
+  sepGrid.clear();
+  for (const e of enemies) {
+    if (e.dead || e.hp <= 0 || e.boss) continue;
+    const key = ((e.x / CELL) | 0) + ',' + ((e.y / CELL) | 0);
+    let arr = sepGrid.get(key);
+    if (!arr) sepGrid.set(key, arr = []);
+    arr.push(e);
+  }
+  for (const e of enemies) {
+    if (e.dead || e.hp <= 0 || e.boss) continue;
+    const cx = (e.x / CELL) | 0, cy = (e.y / CELL) | 0;
+    for (let ox = -1; ox <= 1; ox++) {
+      for (let oy = -1; oy <= 1; oy++) {
+        const arr = sepGrid.get((cx + ox) + ',' + (cy + oy));
+        if (!arr) continue;
+        for (let n = 0; n < arr.length; n++) {
+          const o = arr[n];
+          if (o === e) continue;
+          const ddx = e.x - o.x, ddy = e.y - o.y;
+          const min = e.r + o.r;
+          const d2 = ddx * ddx + ddy * ddy;
+          if (d2 >= min * min) continue;
+          if (d2 < 0.25) { e.x += rand(-0.8, 0.8); e.y += rand(-0.8, 0.8); continue; }
+          const d = Math.sqrt(d2);
+          const push = (min - d) * 0.42;
+          e.x += ddx / d * push;
+          e.y += ddy / d * push;
+        }
+      }
+    }
+  }
+}
+
 function updateEnemies(dt) {
+  separateEnemies();
   for (let i = enemies.length - 1; i >= 0; i--) {
     const e = enemies[i];
     if (e.dead || e.hp <= 0) { enemies.splice(i, 1); continue; }
@@ -1533,20 +1618,74 @@ function updateEnemies(dt) {
       e.shieldAng += dt * 0.9;
       e.x += nx * e.speed * dt * slowF; e.y += ny * e.speed * dt * slowF;
     } else if (e.type === 'boss') {
-      e.x += nx * e.speed * dt * slowF; e.y += ny * e.speed * dt * slowF;
-      e.cd -= dt;
-      if (e.cd <= 0) {
-        e.cd = 2.6;
-        const n = 14, off = rand(0, TAU);
-        for (let k = 0; k < n; k++) {
-          const a = off + k * TAU / n;
-          ebullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 195, vy: Math.sin(a) * 195, r: 9, dmg: e.dmg * 0.7, life: 4.2, color: [255, 120, 190] });
-        }
-        addRing(e.x, e.y, [255, 120, 190], 40, 4);
-        shakeBy(7);
+      /* 三段形态：>66% 单环 → >33% 环/扇形/螺旋 → 尾段加冲撞与召唤 */
+      const frac = e.hp / e.maxHp;
+      const wantPh = frac > 0.66 ? 1 : frac > 0.33 ? 2 : 3;
+      if (wantPh !== e.ph) {
+        e.ph = wantPh; e.cd = 1.1; e.atk = 0; e.spiralT = 0; e.teleT = 0; e.dashT = 0;
+        addRing(e.x, e.y, [255, 120, 190], e.r + 70, 7);
+        shakeBy(12); haptic([40, 60, 40]);
+        toast('<b>深渊母体</b> ' + (wantPh === 2 ? '进入第二形态' : '暴走'), 1700);
+        if (wantPh >= 2) for (let k = 0; k < 2; k++) spawnEnemy('elite', { angle: rand(0, TAU), radius: 80 });
       }
-      if (e.born > 6 && Math.random() < dt * 0.35) {
+
+      if (e.dashT > 0) {
+        e.dashT -= dt;
+        e.x += e.dvx * dt * slowF; e.y += e.dvy * dt * slowF;
+        if (Math.random() < dt * 26) addPart(e.x, e.y, [255, 120, 190], 2, 1);
+        if (e.dashT <= 0) { e.cd = 1.5; }
+      } else {
+        const spdMul = e.ph === 3 ? 1.3 : 1;
+        if (e.teleT > 0) {
+          e.teleT -= dt;
+          if (e.teleT <= 0) { e.dashT = 0.34; e.dvx = nx * 780; e.dvy = ny * 780; haptic(18); }
+        } else {
+          e.x += nx * e.speed * dt * slowF * spdMul;
+          e.y += ny * e.speed * dt * slowF * spdMul;
+        }
+      }
+
+      if (e.spiralT > 0) {
+        e.spiralT -= dt;
+        e.spiralAng += dt * (e.ph === 3 ? 6.4 : 5.2);
+        for (let k = 0; k < 2; k++) {
+          const a = e.spiralAng + k * Math.PI;
+          ebullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 215, vy: Math.sin(a) * 215, r: 8, dmg: e.dmg * 0.5, life: 3.6, color: [255, 140, 200] });
+        }
+      }
+
+      e.cd -= dt;
+      if (e.cd <= 0 && e.teleT <= 0 && e.dashT <= 0) {
+        e.atk = (e.atk + 1) % (e.ph === 3 ? 4 : 3);
+        if (e.atk === 0) {
+          e.cd = e.ph === 3 ? 2.1 : 2.6;
+          const n = e.ph === 3 ? 18 : 14, off = rand(0, TAU);
+          for (let k = 0; k < n; k++) {
+            const a = off + k * TAU / n;
+            ebullets.push({ x: e.x, y: e.y, vx: Math.cos(a) * 195, vy: Math.sin(a) * 195, r: 9, dmg: e.dmg * 0.7, life: 4.2, color: [255, 120, 190] });
+          }
+          addRing(e.x, e.y, [255, 120, 190], 40, 4); shakeBy(7);
+        } else if (e.atk === 1) {
+          e.cd = 1.9;
+          const a0 = Math.atan2(dy, dx);
+          for (let k = -2; k <= 2; k++) {
+            ebullets.push({ x: e.x, y: e.y, vx: Math.cos(a0 + k * 0.14) * 245, vy: Math.sin(a0 + k * 0.14) * 245, r: 8, dmg: e.dmg * 0.65, life: 3.8, color: [255, 150, 210] });
+          }
+          addRing(e.x, e.y, [255, 150, 210], 30, 2);
+        } else if (e.atk === 2) {
+          e.cd = 2.7; e.spiralT = 1.5; e.spiralAng = rand(0, TAU);
+          sfx(220, 0.2, 'sawtooth', 0.05, 160);
+        } else {
+          e.cd = 3.2; e.teleT = 0.55;
+          addRing(e.x, e.y, [255, 90, 120], e.r + 90, 5);
+          sfx(90, 0.35, 'sawtooth', 0.06, 60);
+        }
+      }
+      if (e.born > 6 && Math.random() < dt * (e.ph >= 2 ? 0.22 : 0.35)) {
         for (let k = 0; k < 2; k++) spawnEnemy('grunt', { angle: rand(0, TAU), radius: 150 });
+      }
+      if (e.ph === 3 && e.born > 6 && Math.random() < dt * 0.05) {
+        spawnEnemy(Math.random() < 0.5 ? 'elite' : 'shield', { angle: rand(0, TAU), radius: 170 });
       }
     } else {
       e.x += nx * e.speed * dt * slowF; e.y += ny * e.speed * dt * slowF;
@@ -2039,6 +2178,13 @@ function drawEnemy(e, now) {
   ctx.fillStyle = 'rgba(255,255,255,.85)';
   ctx.beginPath(); ctx.arc(e.x - r * 0.22, e.y - r * 0.26, e.type === 'boss' ? 6 : 1.8, 0, TAU); ctx.fill();
 
+  /* BOSS 冲撞预警 */
+  if (e.type === 'boss' && e.teleT > 0) {
+    const a = 1 - e.teleT / 0.55;
+    ctx.strokeStyle = 'rgba(255,90,120,' + (0.35 + 0.45 * a) + ')';
+    ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(e.x, e.y, r + 34 - 22 * a, 0, TAU); ctx.stroke();
+  }
   /* 冲锋兽蓄力提示 */
   if (e.type === 'charger' && e.mode === 1) {
     ctx.strokeStyle = 'rgba(255,200,110,' + (0.4 + 0.4 * Math.sin(now * 0.03)) + ')';
@@ -2162,9 +2308,24 @@ function drawEffects() {
   }
   ctx.globalAlpha = 1;
 }
+/* 摇杆右下角常驻底座：新手看得见，按下时就近吸附，老手仍可在屏幕任意处拖 */
+function joyBasePoint() { return { x: 104, y: VH - 104 }; }
 function drawJoystick() {
-  if (!input.joyActive) return;
+  const show = coarse && inGame();
+  if (joyCanvas.classList.contains('on') !== show) joyCanvas.classList.toggle('on', show);
+  if (!show) return;
   joyCtx.clearRect(0, 0, VW, VH);
+  if (!input.joyActive) {
+    const b = joyBasePoint();
+    joyCtx.strokeStyle = 'rgba(130,205,255,.42)';
+    joyCtx.lineWidth = 2;
+    joyCtx.beginPath(); joyCtx.arc(b.x, b.y, 58, 0, TAU); joyCtx.stroke();
+    joyCtx.fillStyle = 'rgba(130,205,255,.10)';
+    joyCtx.beginPath(); joyCtx.arc(b.x, b.y, 58, 0, TAU); joyCtx.fill();
+    joyCtx.fillStyle = 'rgba(150,230,255,.46)';
+    joyCtx.beginPath(); joyCtx.arc(b.x, b.y, 24, 0, TAU); joyCtx.fill();
+    return;
+  }
   const ox = input.jox, oy = input.joy0;
   joyCtx.strokeStyle = 'rgba(120,200,255,.22)';
   joyCtx.lineWidth = 2;
@@ -2538,6 +2699,7 @@ function recordRun(cleared, note) {
 function endRun(cleared, note) {
   if (state === 'dead' || state === 'menu') return;
   state = 'dead';
+  texts.length = 0;
   const gainedAch = recordRun(cleared, note);
   const coinGain = Math.round(coinsRun);
   save.coins += coinGain;
@@ -2548,6 +2710,7 @@ function endRun(cleared, note) {
   document.getElementById('finalKills').textContent = kills;
   document.getElementById('finalCoins').textContent = '+' + coinGain;
   document.getElementById('finalLevel').textContent = level;
+  nextGoalText(cleared);
   const noteEl = document.getElementById('endNote');
   noteEl.innerHTML = (note ? note + ' · ' : '') + '武器 ' + currentWeaponName() + ' Lv.' + weaponLv + (evolved ? ' · 已进化' : '') + ' · 最高连击 ' + maxCombo +
     (gainedAch.length ? '<br>新成就：' + gainedAch.join('、') : '');
@@ -2559,6 +2722,25 @@ function endRun(cleared, note) {
 }
 function victory() { endRun(true, '深渊母体被击溃'); }
 
+/* 结算页钩子：把“差一点”明说出来，下一局才有事可做 */
+function nextGoalText(cleared) {
+  const el = document.getElementById('nextGoal');
+  if (!el) return;
+  const rec = save.rec[mode === 'endless' ? 'endless' : diffKey] || { kills: 0, time: 0 };
+  const goals = [];
+  if (cleared) {
+    goals.push('已通关：换 <b>噩梦</b> 或 <b>无尽</b> 模式再来一局');
+    if (!evolved) goals.push('试试把武器 <b>进化</b>：升满 5 级后再连吃 2 次强化');
+  } else {
+    if (rec.kills > kills) goals.push('击杀记录 <b>' + rec.kills + '</b>，本局还差 ' + (rec.kills - kills) + ' 个');
+    else if (kills > 0) goals.push('本局击杀 <b>' + kills + '</b> 已是最佳，再往上推');
+    if (rec.time > runT + 1) goals.push('最长存活 <b>' + fmtTime(rec.time) + '</b>，本局差 ' + fmtTime(rec.time - runT));
+    if (!evolved) goals.push('把 <b>' + (WEAPONS[weaponKey] ? WEAPONS[weaponKey].evo.name : '武器') + '</b> 进化出来');
+    if (level < 20) goals.push('等级到 <b>20</b> 可上第五格被动');
+  }
+  if (save.coins < 60) goals.push('再攒 <b>' + (60 - save.coins) + '</b> 金币解锁第一条永久强化');
+  el.innerHTML = goals.length ? '<b>下一局目标</b>' + goals.slice(0, 2).map(t => '<span>· ' + t + '</span>').join('') : '';
+}
 /* ---- 事件绑定 ---- */
 document.getElementById('startBtn').addEventListener('click', startRun);
 document.getElementById('againBtn').addEventListener('click', startRun);
@@ -2578,6 +2760,17 @@ document.getElementById('pauseBtn').addEventListener('click', () => { if (state 
 document.getElementById('rerollBtn').addEventListener('click', reroll);
 document.getElementById('banishBtn').addEventListener('click', banish);
 document.getElementById('healBtn').addEventListener('click', healCard);
+document.getElementById('tglHaptic').addEventListener('click', e => {
+  save.settings.haptic = save.settings.haptic === false;
+  persist();
+  e.currentTarget.textContent = '震动反馈：' + (save.settings.haptic ? '开' : '关');
+});
+document.getElementById('tglZoom').addEventListener('click', e => {
+  save.settings.zoomDrift = save.settings.zoomDrift === false;
+  persist();
+  cam.zoom = cam.baseZoom * zoomFactor();
+  e.currentTarget.textContent = '视野随时间拉远：' + (save.settings.zoomDrift ? '开' : '关');
+});
 document.getElementById('soundBtn').addEventListener('click', e => {
   save.settings.sound = !save.settings.sound;
   persist();
@@ -2609,7 +2802,13 @@ document.getElementById('fileInput').addEventListener('change', e => {
 /* 分级页面导航：主页 → 开战准备 / 强化 / 战绩 / 存档 */
 const SCR_TITLE = { home: '主菜单', setup: '开战准备', shop: '永久强化', rec: '战绩与成就', data: '存档与数据' };
 let curScr = 'home';
+function syncFeelToggles() {
+  const h = document.getElementById('tglHaptic'), z = document.getElementById('tglZoom');
+  if (h) h.textContent = '震动反馈：' + (save.settings.haptic === false ? '关' : '开');
+  if (z) z.textContent = '视野随时间拉远：' + (save.settings.zoomDrift === false ? '关' : '开');
+}
 function goScr(name) {
+  syncFeelToggles();
   if (!SCR_TITLE[name]) name = 'home';
   curScr = name;
   document.querySelectorAll('#menuOverlay .scr').forEach(s => s.classList.toggle('on', s.dataset.scr === name));
@@ -2647,6 +2846,7 @@ function frame(now) {
   dt = Math.min(dt, 0.05);
   if (!(dt > 0)) dt = 0.016;
 
+  cam.zoom = cam.baseZoom * zoomFactor();
   if (hitstop > 0) {
     hitstop -= dt;
     draw(now);
@@ -2689,7 +2889,10 @@ window.__sb = {
       state, mode, diffKey, charKey, weaponKey, weaponLv, evolved, level,
       kills, coinsRun, time: +runT.toFixed(1), hp: Math.round(player.hp), maxHp: player.maxHp,
       enemies: enemies.length, projs: projs.length, gems: gems.length, combo, maxCombo,
-      passives: Object.assign({}, passLv)
+      passives: Object.assign({}, passLv),
+      zoom: +cam.zoom.toFixed(3), baseZoom: +cam.baseZoom.toFixed(3),
+      bossPh: (enemies.find(e => e.type === 'boss') || {}).ph || 0,
+      onScreen: enemies.filter(e => Math.abs(e.x - player.x) < VW / cam.zoom / 2 && Math.abs(e.y - player.y) < VH / cam.zoom / 2).length
     };
   },
   autoMove: false,
@@ -2713,7 +2916,14 @@ window.__sb = {
     save.sel.weapon = w || 'blade';
     startRun();
   },
-  give(n) { save.coins += n || 1000; persist(); renderMenu(); }
+  give(n) { save.coins += n || 1000; persist(); renderMenu(); },
+  god(v) { godMode = v !== false; },
+  peek() {
+    return { cam: {x: Math.round(cam.x), y: Math.round(cam.y), zoom: +cam.zoom.toFixed(3)},
+      player: {x: Math.round(player.x), y: Math.round(player.y)},
+      list: enemies.slice(0, 6).map(e => ({t: e.type, x: Math.round(e.x), y: Math.round(e.y), r: Math.round(e.r), dead: !!e.dead, hp: Math.round(e.hp)})) };
+  },
+  dmgBoss(f) { const b = enemies.find(e => e.type === 'boss'); if (!b) return 'no-boss'; b.hp = Math.max(1, b.hp - b.maxHp * (f || 0.4)); return b.hp; }
 };
 
 
