@@ -2860,7 +2860,7 @@ function nextGoalText(cleared) {
     if (!evolved) goals.push('试试把武器 <b>进化</b>：升满 5 级后再连吃 2 次强化');
   } else {
     if (rec.kills > kills) goals.push('击杀记录 <b>' + rec.kills + '</b>，本局还差 ' + (rec.kills - kills) + ' 个');
-    else if (kills > 0) goals.push('本局击杀 <b>' + kills + '</b> 已是最佳，再往上推');
+    else if (kills > 0) goals.push('击杀 <b>' + kills + '</b> 刷新纪录，下一局再推高一截');
     if (rec.time > runT + 1) goals.push('最长存活 <b>' + fmtTime(rec.time) + '</b>，本局差 ' + fmtTime(rec.time - runT));
     if (!evolved) goals.push('把 <b>' + (WEAPONS[weaponKey] ? WEAPONS[weaponKey].evo.name : '武器') + '</b> 进化出来');
     if (level < 20) goals.push('等级到 <b>20</b> 可上第五格被动');
