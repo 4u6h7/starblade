@@ -14,7 +14,7 @@
 html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#04060f;}
 body{
   font-family:"Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:var(--ink);
-  user-select:none;-webkit-user-select:none;touch-action:none;
+  user-select:none;-webkit-user-select:none;touch-action:pan-y;
   -webkit-tap-highlight-color:transparent;
   position:fixed;inset:0;
 }
@@ -88,10 +88,11 @@ body{
 
 /* ---------- overlays ---------- */
 .overlay{
-  position:fixed;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;
+  position:fixed;inset:0;z-index:4;display:flex;align-items:flex-start;justify-content:center;
   overflow-y:auto;padding:12px 0;
   background:radial-gradient(circle at 50% 42%,rgba(12,24,60,.34),rgba(1,3,10,.9));
   opacity:0;visibility:hidden;transition:opacity .2s ease,visibility .2s ease;pointer-events:none;
+  touch-action:pan-y;
 }
 .overlay.show{opacity:1;visibility:visible;pointer-events:auto;}
 .panel{
@@ -217,6 +218,7 @@ button:disabled{opacity:.4;cursor:not-allowed;}
 
 @media (max-width:760px){
   .panel{padding:18px 14px 16px;border-radius:18px;max-height:calc(var(--lh,100dvh) - 16px);overflow-y:auto;}
+  .panel.menuPanel{padding:0;overflow:hidden;}
   h1{font-size:26px;}
   .sub{font-size:11px;margin-bottom:10px;}
   .cards{grid-template-columns:1fr;gap:7px;}
@@ -225,6 +227,7 @@ button:disabled{opacity:.4;cursor:not-allowed;}
   .card h3{display:inline-block;font-size:14px;margin:0;}
   .card p{font-size:10.5px;line-height:1.45;margin-top:3px;}
   .seg.g3{grid-template-columns:1fr;gap:6px;}
+  #app:not(.compact) #diffSel,#app:not(.compact) #charSel,#app:not(.compact) #weaponSel{grid-template-columns:repeat(2,1fr);gap:6px;}
   .seg.g2{grid-template-columns:1fr;}
   .stats{grid-template-columns:repeat(2,1fr);}
   .shop{grid-template-columns:1fr;}
@@ -315,6 +318,78 @@ body.menu-open .hud, body.menu-open .rightbtns, body.menu-open .hint{display:non
   .panel .tabs{margin:6px 0 8px;}
   .modes .opt, .diffs .opt, .chars .opt, .weapons .opt{padding:6px 8px;}
 }
+
+/* ---------- 分级菜单 ---------- */
+.panel.menuPanel{
+  display:flex;flex-direction:column;overflow:hidden;padding:0;
+  max-height:calc(var(--lh,100vh) - 18px);text-align:left;touch-action:pan-y;
+}
+.mHead{
+  display:flex;align-items:center;gap:10px;flex:0 0 auto;
+  padding:9px 14px;border-bottom:1px solid rgba(110,200,255,.16);
+  background:linear-gradient(180deg,rgba(18,32,72,.9),rgba(9,14,34,.6));
+}
+.backChip{
+  appearance:none;border:1px solid rgba(120,205,255,.34);background:rgba(70,150,255,.12);
+  color:#a9d8ff;font-family:inherit;font-size:12px;padding:5px 11px;border-radius:999px;cursor:pointer;
+}
+.backChip.hide{visibility:hidden;}
+.mTitle{flex:1 1 auto;font-size:12px;letter-spacing:2px;color:#8fb8dd;}
+.mCoin{font-size:12px;color:var(--gold);letter-spacing:1px;}
+.scr{display:none;flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;touch-action:pan-y;padding:12px 16px 14px;}
+.scr.on{display:block;}
+.brand{text-align:center;padding:2px 0 10px;}
+.brand h1{margin:2px 0 6px;}
+.secTitle{font-size:11px;letter-spacing:2px;color:#7fb6e0;margin:12px 0 7px;font-weight:700;}
+.secTitle:first-child{margin-top:2px;}
+.sub2{font-size:11px;line-height:1.65;color:#8ca8d0;margin:0 0 8px;}
+.homeBtns{display:flex;flex-direction:column;gap:9px;margin-top:6px;}
+.bigBtn{
+  appearance:none;display:grid;grid-template-columns:38px 1fr;grid-template-rows:auto auto;
+  column-gap:10px;align-items:center;text-align:left;cursor:pointer;font-family:inherit;
+  padding:12px 14px;border-radius:15px;color:#e6f2ff;
+  border:1px solid rgba(120,200,255,.24);background:linear-gradient(120deg,rgba(24,40,84,.9),rgba(10,16,40,.9));
+  transition:transform .13s ease,border-color .13s ease,box-shadow .13s ease;
+}
+.bigBtn .bi{grid-row:1 / span 2;font-size:22px;text-align:center;opacity:.95;}
+.bigBtn b{font-size:14px;letter-spacing:1px;}
+.bigBtn small{grid-column:2;font-size:10.5px;color:#8fa9cc;margin-top:2px;line-height:1.45;}
+.bigBtn:active{transform:scale(.985);}
+.bigBtn.primary{
+  border-color:rgba(110,240,255,.62);
+  background:linear-gradient(120deg,rgba(24,96,140,.92),rgba(12,40,80,.92));
+  box-shadow:0 0 22px rgba(60,200,255,.22);
+}
+.mFoot{
+  flex:0 0 auto;padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid rgba(110,200,255,.16);
+  background:linear-gradient(0deg,rgba(8,14,34,.96),rgba(12,20,46,.72));
+}
+.mFoot.hide{display:none;}
+
+/* 旋转横屏时手势方向被旋转 90°，纵向滚动需要放开横轴手势 */
+html.rot,html.rot body{touch-action:auto;}
+html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
+
+/* 底部吸附按钮铺满 */
+.mFoot button{width:100%;}
+/* 矮屏（真横屏或旋转横屏）压缩主菜单 */
+#app.compact .mHead{padding:6px 12px;}
+#app.compact .brand{padding:0 0 6px;}
+#app.compact .brand .kicker,#app.compact .brand .sub{display:none;}
+#app.compact .brand h1{font-size:26px;margin:0 0 2px;}
+#app.compact .homeBtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
+#app.compact .bigBtn{padding:9px 11px;grid-template-columns:28px 1fr;border-radius:12px;}
+#app.compact .bigBtn .bi{font-size:18px;}
+#app.compact .bigBtn b{font-size:13px;}
+#app.compact .bigBtn small{font-size:10px;}
+#app.compact .scr{padding:8px 12px 10px;}
+#app.compact .secTitle{margin:8px 0 5px;}
+#app.compact #diffSel{grid-template-columns:repeat(4,1fr);}
+#app.compact .opt{padding:8px 8px;border-radius:11px;}
+#app.compact .opt b{font-size:12px;}
+#app.compact .opt small{font-size:9.5px;}
+#app.compact .mFoot{padding:7px 12px;}
+#app.compact .mFoot button{padding:10px;}
 </style>
 </head>
 <body>
@@ -367,55 +442,61 @@ body.menu-open .hud, body.menu-open .rightbtns, body.menu-open .hint{display:non
 <div class="hint" id="hint">按住屏幕任意处拖动走位，自动攻击</div>
 <div class="toast" id="toast"></div>
 
-<!-- ===== 开始 / 基地 ===== -->
+<!-- ===== 主菜单：分级页面 ===== -->
 <div class="overlay show" id="menuOverlay">
-  <div class="panel wide">
-    <div class="kicker">STARBLADE 2.0</div>
-    <h1>星刃<span>割草</span></h1>
-    <p class="sub">武器升到 5 级、对应被动练到 3 级，就能进化成型。电脑用鼠标指挥，手机用虚拟摇杆，一局 15 分钟或一路无限。</p>
-
-    <div class="tabs">
-      <button class="tab active" data-tab="start">开始</button>
-      <button class="tab" data-tab="shop">强化</button>
-      <button class="tab" data-tab="data">数据</button>
-      <button class="tab" data-tab="rec">战绩</button>
+  <div class="panel wide menuPanel">
+    <div class="mHead">
+      <button class="backChip" id="mBack">‹ 返回</button>
+      <div class="mTitle" id="mTitle">主菜单</div>
+      <button class="backChip" id="mRot" style="display:none">⟲ 横屏</button>
+      <div class="mCoin">🪙&nbsp;<span id="mCoin">0</span></div>
     </div>
 
-    <div class="tabPane on" id="tab-start">
-      <div class="label-row">模式</div>
+    <div class="scr on" data-scr="home">
+      <div class="brand">
+        <div class="kicker">STARBLADE 2.0</div>
+        <h1>星刃<span>割草</span></h1>
+        <p class="sub">武器升到 5 级、对应被动练到 3 级即可进化成型。电脑用鼠标指挥，手机按住屏幕拖动走位。</p>
+      </div>
+      <div class="homeBtns">
+        <button class="bigBtn primary" data-go="setup"><span class="bi">⚔️</span><b>开始游戏</b><small id="homeSum">标准模式 · 简单 · 星刃</small></button>
+        <button class="bigBtn" data-go="shop"><span class="bi">🔧</span><b>永久强化</b><small id="homeShop">6 条强化线</small></button>
+        <button class="bigBtn" data-go="rec"><span class="bi">🏆</span><b>战绩与成就</b><small id="homeRec">最高 0 击杀</small></button>
+        <button class="bigBtn" data-go="data"><span class="bi">💾</span><b>存档与导出</b><small>存档码 · 战绩 CSV · 换设备迁移</small></button>
+      </div>
+      <div class="tiny" id="menuFoot">金币 0</div>
+    </div>
+
+    <div class="scr" data-scr="setup">
+      <div class="secTitle">1 · 模式</div>
       <div class="seg g2" id="modeSel">
         <button type="button" class="opt active" data-mode="standard"><b>标准模式 · 15 分钟</b><small>12:00 深渊母体降临，击败它即通关</small></button>
         <button type="button" class="opt" data-mode="endless"><b>无限模式 · 无上限</b><small>每 5 分钟一次潮汐，难度无止境，比谁活得久</small></button>
       </div>
-
-      <div class="label-row">难度</div>
+      <div class="secTitle">2 · 难度</div>
       <div class="seg g3" id="diffSel">
         <button type="button" class="opt active" data-diff="easy"><b>简单</b><small>金币 ×0.8</small></button>
         <button type="button" class="opt" data-diff="normal"><b>普通</b><small>金币 ×1.0</small></button>
         <button type="button" class="opt" data-diff="hard"><b>困难</b><small>金币 ×1.6</small></button>
-        <button type="button" class="opt lock" data-diff="nightmare" id="diffNM"><b>噩梦 🔒</b><small>金币 ×2.4 · 需 1200 金币解锁</small></button>
+        <button type="button" class="opt lock" data-diff="nightmare" id="diffNM"><b>噩梦 🔒</b><small>金币 ×2.4 · 9000 金解锁</small></button>
       </div>
-
-      <div class="label-row">角色</div>
+      <div class="secTitle">3 · 角色</div>
       <div class="seg g3" id="charSel"></div>
-
-      <div class="label-row">初始武器</div>
+      <div class="secTitle">4 · 初始武器</div>
       <div class="seg g3" id="weaponSel"></div>
-
-      <div class="row"><button id="startBtn">开始收割</button></div>
-      <div class="tiny" id="menuFoot">金币 0 · 历史最高 0 击杀</div>
     </div>
 
-    <div class="tabPane" id="tab-shop">
-      <h2>永久强化</h2>
+    <div class="scr" data-scr="shop">
+      <div class="secTitle">永久强化</div>
+      <p class="sub2">金币提升基础属性，永久生效，不随单局结束清零。</p>
       <div class="shop" id="upgGrid"></div>
       <div class="tiny" id="shopFoot">金币 0</div>
       <div class="row"><button class="ghost" id="resetBtn">清空存档</button></div>
     </div>
 
-    <div class="tabPane" id="tab-data">
-      <h2>存档与数据</h2>
-      <p class="sub" style="font-size:11px;margin-bottom:8px">存档只保存在本机浏览器。换设备、清缓存前先导出，导入可完整恢复金币、强化、解锁与战绩。</p>
+    <div class="scr" data-scr="data">
+      <div class="secTitle">存档与数据</div>
+      <p class="sub2">存档只保存在本机浏览器。换设备、清缓存前先导出，导入可完整恢复金币、强化、解锁与战绩。</p>
       <div class="row">
         <button id="exportSaveBtn">导出存档文件</button>
         <button class="ghost" id="copySaveBtn">复制存档码</button>
@@ -427,11 +508,15 @@ body.menu-open .hud, body.menu-open .rightbtns, body.menu-open .hint{display:non
       <div class="tiny" id="dataFoot">导出内容包含版本号，可用于同版本或更高版本导入。</div>
     </div>
 
-    <div class="tabPane" id="tab-rec">
-      <h2>记录与成就</h2>
+    <div class="scr" data-scr="rec">
+      <div class="secTitle">最近战绩</div>
       <div class="recList" id="recList"></div>
-      <div class="label-row" style="margin-top:12px">成就</div>
+      <div class="secTitle" style="margin-top:14px">成就</div>
       <div class="achList" id="achList"></div>
+    </div>
+
+    <div class="mFoot hide" id="mFootBar">
+      <button id="startBtn">开始收割</button>
     </div>
   </div>
 </div>
@@ -698,6 +783,7 @@ function wantRotate() { return coarse && devicePortrait() && landPref === true; 
 
 function applyLayout() {
   rotateMode = wantRotate();
+  document.documentElement.classList.toggle('rot', rotateMode);
   const app = document.getElementById('app');
   const root = document.documentElement;
   if (rotateMode) {
@@ -739,9 +825,12 @@ function resize() {
   joyCanvas.width = Math.floor(VW * DPR); joyCanvas.height = Math.floor(VH * DPR);
   joyCanvas.style.width = VW + 'px'; joyCanvas.style.height = VH + 'px';
   joyCtx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  document.getElementById('app').classList.toggle('compact', VH < 470);
   cam.zoom = coarse && VW > VH ? 0.92 : (VW < 640 ? 0.84 : (VW > 1500 ? 1.06 : 1));
   const rb = document.getElementById('rotBtn');
   if (rb) rb.style.display = coarse ? '' : 'none';
+  const mr = document.getElementById('mRot');
+  if (mr) { mr.style.display = coarse ? '' : 'none'; mr.textContent = rotateMode ? '⟲ 竖屏' : '⟲ 横屏'; }
   syncOrientation();
   if (!player.x && !player.y) { player.x = 0; player.y = 0; }
   input.mx = VW / 2; input.my = VH / 2;
@@ -786,12 +875,13 @@ function joyStop(id) {
   joyCtx.clearRect(0, 0, VW, VH);
 }
 
+function inGame() { return state === 'playing' || state === 'paused'; }
 function uiHit(t) {
   if (!t || !t.closest) return false;
   return !!t.closest('button, .overlay.show, #rotateTip, input, textarea, a, select');
 }
 document.addEventListener('pointerdown', e => {
-  if (uiHit(e.target)) return;
+  if (!inGame() || uiHit(e.target)) return;
   if (e.pointerType === 'mouse') {
     const p = toLogical(e.clientX, e.clientY);
     input.mx = p.x; input.my = p.y; input.hasMouse = true;
@@ -803,6 +893,7 @@ document.addEventListener('pointerdown', e => {
   if (e.cancelable) e.preventDefault();
 });
 document.addEventListener('pointermove', e => {
+  if (!inGame()) return;
   if (e.pointerType === 'mouse') {
     const p = toLogical(e.clientX, e.clientY);
     input.mx = p.x; input.my = p.y; input.hasMouse = true;
@@ -819,7 +910,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) joySt
 
 /* 原生触摸兜底：老 WebView / 内嵌浏览器不走 Pointer Events 时仍可操作 */
 document.addEventListener('touchstart', e => {
-  if (uiHit(e.target)) return;
+  if (!inGame() || uiHit(e.target)) return;
   if (performance.now() < touchSkipUntil) return;
   const t = e.changedTouches[0]; if (!t) return;
   const p = toLogical(t.clientX, t.clientY);
@@ -827,6 +918,7 @@ document.addEventListener('touchstart', e => {
   if (e.cancelable) e.preventDefault();
 }, { passive: false });
 document.addEventListener('touchmove', e => {
+  if (!inGame()) return;
   if (performance.now() < touchSkipUntil) return;
   for (let i = 0; i < e.changedTouches.length; i++) {
     const t = e.changedTouches[i];
@@ -2177,7 +2269,7 @@ function renderMenu() {
   const nm = document.getElementById('diffNM');
   nm.classList.toggle('lock', !save.diff4);
   nm.querySelector('b').textContent = save.diff4 ? '噩梦' : '噩梦 🔒';
-  nm.querySelector('small').textContent = save.diff4 ? '金币 ×2.4 · 最强挑战' : '金币 ×2.4 · 需 9000 金币解锁';
+  nm.querySelector('small').textContent = save.diff4 ? '金币 ×2.4 · 最强挑战' : '金币 ×2.4 · 9000 金解锁';
 
   const cs = document.getElementById('charSel');
   cs.innerHTML = '';
@@ -2217,6 +2309,15 @@ function renderMenu() {
   const bestKills = Math.max(rec.easy.kills, rec.normal.kills, rec.hard.kills, rec.nightmare.kills, rec.endless.kills);
   document.getElementById('menuFoot').textContent =
     '金币 ' + save.coins + ' · 历史最高 ' + bestKills + ' 击杀 · 无尽最长 ' + fmtTime(rec.endless.time);
+  const coinEl = document.getElementById('mCoin'); if (coinEl) coinEl.textContent = save.coins;
+  const MODEN = { standard: '标准模式', endless: '无限模式' };
+  const DIFFN = { easy: '简单', normal: '普通', hard: '困难', nightmare: '噩梦' };
+  const sumEl = document.getElementById('homeSum');
+  if (sumEl) sumEl.textContent = MODEN[sel.mode] + ' · ' + DIFFN[sel.diff] + ' · ' + (CHARS[sel.char] ? CHARS[sel.char].name : '') + ' · ' + (WEAPONS[sel.weapon] ? WEAPONS[sel.weapon].name : '');
+  const shopEl = document.getElementById('homeShop');
+  if (shopEl) shopEl.textContent = UPGRADES.length + ' 条强化线 · 持有 ' + save.coins + ' 金币';
+  const recEl = document.getElementById('homeRec');
+  if (recEl) recEl.textContent = '最高 ' + bestKills + ' 击杀 · 无尽 ' + fmtTime(rec.endless.time);
   renderShop(document.getElementById('upgGrid'));
   document.getElementById('shopFoot').textContent = '持有金币 ' + save.coins;
   renderRecords();
@@ -2463,6 +2564,9 @@ document.getElementById('startBtn').addEventListener('click', startRun);
 document.getElementById('againBtn').addEventListener('click', startRun);
 document.getElementById('rtFull').addEventListener('click', () => { chooseLandscape(true); });
 document.getElementById('rtSkip').addEventListener('click', () => { chooseLandscape(false); });
+document.getElementById('mRot').addEventListener('click', () => {
+  chooseLandscape(!rotateMode);
+});
 document.getElementById('rotBtn').addEventListener('click', () => {
   chooseLandscape(!rotateMode);
   toast(rotateMode ? '已切换为 <b>横屏</b> 画面' : '已切换为 <b>竖屏</b> 画面', 1200);
@@ -2502,12 +2606,22 @@ document.getElementById('fileInput').addEventListener('change', e => {
   fr.readAsText(f);
   e.target.value = '';
 });
-document.querySelectorAll('.tab').forEach(t => {
-  t.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === t));
-    document.querySelectorAll('.tabPane').forEach(p => p.classList.toggle('on', p.id === 'tab-' + t.dataset.tab));
-  });
+/* 分级页面导航：主页 → 开战准备 / 强化 / 战绩 / 存档 */
+const SCR_TITLE = { home: '主菜单', setup: '开战准备', shop: '永久强化', rec: '战绩与成就', data: '存档与数据' };
+let curScr = 'home';
+function goScr(name) {
+  if (!SCR_TITLE[name]) name = 'home';
+  curScr = name;
+  document.querySelectorAll('#menuOverlay .scr').forEach(s => s.classList.toggle('on', s.dataset.scr === name));
+  const t = document.getElementById('mTitle'); if (t) t.textContent = SCR_TITLE[name];
+  const back = document.getElementById('mBack'); if (back) back.classList.toggle('hide', name === 'home');
+  const bar = document.getElementById('mFootBar'); if (bar) bar.classList.toggle('hide', name !== 'setup');
+  const sc = document.querySelector('#menuOverlay .scr.on'); if (sc) sc.scrollTop = 0;
+}
+document.querySelectorAll('#menuOverlay [data-go]').forEach(b => {
+  b.addEventListener('click', () => { goScr(b.dataset.go); sfx(660, 0.05, 'sine', 0.04, 820); });
 });
+document.getElementById('mBack').addEventListener('click', () => goScr('home'));
 document.querySelectorAll('#modeSel .opt').forEach(b => b.addEventListener('click', () => {
   save.sel.mode = b.dataset.mode; persist(); renderMenu();
 }));
@@ -2561,6 +2675,7 @@ function init() {
   state = 'menu'; document.body.classList.add('menu-open');
   document.getElementById('soundBtn').textContent = save.settings.sound ? '🔊' : '🔇';
   renderMenu();
+  goScr('home');
   updateHud();
   requestAnimationFrame(frame);
 }
