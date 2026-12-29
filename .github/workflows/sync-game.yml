@@ -17,14 +17,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch build
         run: |
-          curl -fL --retry 3 -o index.html.tmp "https://aka.doubaocdn.com/s/W2hTjviHXz"
+          curl -fL --retry 3 -o index.html.tmp "https://aka.doubaocdn.com/s/5osus0Svwy"
           test -s index.html.tmp
-          head -c 200 index.html.tmp
+          head -c 120 index.html.tmp
           mv index.html.tmp index.html
       - name: Commit
         run: |
           git config user.name "starblade-bot"
           git config user.email "bot@users.noreply.github.com"
           git add index.html
-          git diff --cached --quiet || git commit -m "feat: 星刃割草 2.0 单文件成品"
+          git diff --cached --quiet || git commit -m "fix: 旋转横屏 + 摇杆触摸兜底（v2.1）"
           git push
