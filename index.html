@@ -403,6 +403,39 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
 .bossWrap{top:62px;}
 @media (max-height:520px){ .bossWrap{top:54px;} }
 @media (max-width:560px){ .bossWrap{top:56px;} }
+
+
+/* ---------- 主动技能栏（v2.5） ---------- */
+.skillBar{position:fixed;left:12px;bottom:16px;z-index:3;display:flex;gap:10px;align-items:flex-end;pointer-events:none;opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;}
+#app.run-on .skillBar{opacity:1;visibility:visible;}
+.skbtn{
+  position:relative;width:58px;height:58px;padding:0;border-radius:17px;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;overflow:hidden;
+  background:rgba(10,18,42,.84);border:1px solid rgba(110,205,255,.28);color:#d8ecff;
+  font-family:inherit;cursor:pointer;pointer-events:auto;
+  transition:border-color .18s,box-shadow .18s,transform .12s;
+}
+.skbtn:active{transform:scale(.94);}
+.skbtn .skIcon{font-size:17px;line-height:1;}
+.skbtn .skLbl{font-size:9px;letter-spacing:.4px;color:#8fb0d6;}
+.skbtn .skCd{position:absolute;left:0;right:0;bottom:0;height:0;background:rgba(99,244,255,.20);transition:height .1s linear;}
+.skbtn.ready{border-color:rgba(120,255,210,.65);box-shadow:0 0 16px rgba(80,255,200,.28);}
+.skbtn.ready .skLbl{color:#b6ffe4;}
+.skbtn.ult .skCd{background:linear-gradient(180deg,rgba(255,150,90,.30),rgba(255,212,94,.30));}
+.skbtn.ult.ready{border-color:rgba(255,212,94,.75);box-shadow:0 0 20px rgba(255,190,80,.35);animation:skPulse 1.2s ease-in-out infinite;}
+.skbtn.ult.ready .skLbl{color:#ffe9a8;}
+.skbtn.locked{opacity:.62;}
+@keyframes skPulse{0%,100%{box-shadow:0 0 14px rgba(255,190,80,.25);}50%{box-shadow:0 0 26px rgba(255,190,80,.55);}}
+@media (pointer:coarse){
+  .skillBar{left:auto;right:12px;bottom:104px;}
+  .skbtn{width:56px;height:56px;border-radius:16px;}
+}
+@media (max-height:520px){
+  .skillBar{bottom:70px;right:8px;left:auto;}
+  .skbtn{width:50px;height:50px;border-radius:14px;}
+  .skbtn .skIcon{font-size:15px;}
+  .skbtn .skLbl{font-size:8px;}
+}
 </style>
 </head>
 <body>
@@ -440,6 +473,19 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
   <button class="iconbtn" id="pauseBtn" title="暂停">⏸</button>
   <button class="iconbtn" id="soundBtn" title="音效">🔊</button>
   <button class="iconbtn" id="rotBtn" title="横竖屏切换" style="display:none">⟲</button>
+</div>
+
+<div class="hud skillBar" id="skillBar">
+  <button class="skbtn" id="dashBtn" title="冲刺（Shift / 空格）">
+    <span class="skIcon">⤢</span>
+    <span class="skLbl">冲刺</span>
+    <i class="skCd" id="dashCd"></i>
+  </button>
+  <button class="skbtn ult locked" id="ultBtn" title="星爆（E）">
+    <span class="skIcon">✷</span>
+    <span class="skLbl" id="ultLbl">星爆 0%</span>
+    <i class="skCd" id="ultCd"></i>
+  </button>
 </div>
 
 <div class="rotateTip" id="rotateTip">
@@ -985,6 +1031,8 @@ window.addEventListener('keydown', e => {
   if (k === 'p' && (state === 'playing' || state === 'paused')) { if (state === 'playing') pauseGame(); else resumeGame(); }
   if (k === 'r' && (state === 'dead' || state === 'paused')) { startRun(); }
   if (k === 'm' && (state === 'playing' || state === 'paused')) { pauseGame(); }
+  if ((k === 'shift' || k === ' ') && (state === 'playing' || state === 'paused')) { e.preventDefault(); doDash(); }
+  if (k === 'e' && state === 'playing') { e.preventDefault(); castUlt(); }
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
 });
 window.addEventListener('keyup', e => { input.keys[e.key.toLowerCase()] = false; });
@@ -1004,6 +1052,11 @@ let runT = 0, kills = 0, coinsRun = 0, level = 1, xp = 0, xpNeed = 12;
 let combo = 0, comboTimer = 0, maxCombo = 0;
 /* v2.4：结算金币、星核、受伤归因、节奏锚点 */
 let coreStacks = 0, bonusCoins = 0, dmgLog = [], anchorsDone = {}, altarMode = false;
+/* v2.5：副武器槽 / 冲刺 / 星爆 / 围猎波 */
+let weapon2Key = null, weapon2Lv = 0, fireClock2 = 0, projTint = null;
+let dashCd = 0, dashT = 0, dashVx = 0, dashVy = 0;
+let ultCharge = 0, packClock = 0, ultLock = 0;
+const DASH_CD = 3.2, DASH_TIME = 0.22, DASH_SPEED = 4.6, ULT_MAX = 100;
 const DMG_SRC = { grunt:'群怪', mini:'分裂体', charger:'冲锋兽', shooter:'射手', shield:'盾卫', elite:'精英', boss:'深渊母体', bullet:'弹幕', unknown:'未知' };
 let state = 'menu', mode = 'standard', diffKey = 'easy', charKey = 'star', weaponKey = 'blade';
 let weaponLv = 1, evolved = false, passLv = {};
@@ -1196,6 +1249,11 @@ function cardPool() {
     if (lv === 0 && slotsFull && !isReq) continue;   /* 5 个被动槽，进化所需永远可拿 */
     pool.push({ kind:'passive', key:k, weight: isReq ? 220 : 66 });
   }
+  /* 3:00 起开放第二个武器槽 */
+  if (runT >= 120) {
+    if (!weapon2Key) pool.push({ kind:'w2', key:'w2pick', weight: 170 });
+    else if (weapon2Lv < 5) pool.push({ kind:'w2lv', key:'w2lv', weight: 150 });
+  }
   pool.push({ kind:'coin', key:'coin', weight: 12 });
   if (player.hp < player.maxHp * 0.72) pool.push({ kind:'heal', key:'heal', weight: 30 });
   return pool;
@@ -1223,6 +1281,23 @@ function cardInfo(desc) {
       kind:'passive', key:desc.key, icon:P.icon, title:P.name,
       body:P.desc + (lv === 0 && desc.key === WEAPONS[weaponKey].evo.req ? '（本武器进化所需）' : ''),
       lv:'Lv.' + lv + (lv >= P.max ? ' 已满' : ' → ' + (lv + 1))
+    };
+  }
+  if (desc.kind === 'w2') {
+    const cands = Object.keys(WEAPONS).filter(x => x !== weaponKey && x !== 'orbit');
+    const pick = cands[Math.floor(Math.random() * cands.length)];
+    const W2 = WEAPONS[pick];
+    return {
+      kind:'w2', key:pick, icon:W2.icon, title:'副武器 · ' + W2.name,
+      body:W2.desc + '。第二把武器独立出手，与主武器叠加。', lv:'NEW'
+    };
+  }
+  if (desc.kind === 'w2lv') {
+    const W2 = WEAPONS[weapon2Key] || { icon:'✨', name:'副武器' };
+    const nl = Math.min(5, weapon2Lv + 1);
+    return {
+      kind:'w2lv', key:'w2lv', icon:W2.icon, title:'副武器 · ' + W2.name + ' Lv.' + nl,
+      body:'副武器伤害与出手节奏提升，不占被动槽。', lv:'Lv.' + weapon2Lv + ' → ' + nl
     };
   }
   if (desc.kind === 'coin') return { kind:'utility', key:'coin', icon:'🪙', title:'星尘兑换', body:'立刻获得 ' + (18 + level * 3) + ' 金币。', lv:'补给' };
@@ -1268,7 +1343,8 @@ function openLevelUp() {
   document.getElementById('lvTitle').innerHTML = '选择<span>强化</span>';
   document.getElementById('lvTools').style.display = '';
   document.getElementById('lvHint').textContent = coarse ? '点卡片选择' : '按 1 / 2 / 3 选择 · R 重抽 · B 放弃';
-  document.getElementById('lvTop').textContent = '等级 ' + level + ' · ' + currentWeaponName() + ' Lv.' + weaponLv + (evolved ? '（已进化）' : '');
+  document.getElementById('lvTop').textContent = '等级 ' + level + ' · ' + currentWeaponName() + ' Lv.' + weaponLv + (evolved ? '（已进化）' : '')
+    + (weapon2Key ? ' · 副 ' + WEAPONS[weapon2Key].name + ' Lv.' + weapon2Lv : '');
   showOverlay(document.getElementById('levelOverlay'), true);
   sfx(660, 0.1, 'triangle', 0.05, 990);
 }
@@ -1355,6 +1431,13 @@ function takeCard(i) {
       addRing(player.x, player.y, [190, 230, 255], 70, 4);
     }
     refreshStats();
+  } else if (c.kind === 'w2') {
+    weapon2Key = c.key; weapon2Lv = 1; fireClock2 = 0.35;
+    toast('<b>' + WEAPONS[c.key].name + '</b> 入手 · 副武器开始出手', 1700);
+    sfx(560, 0.30, 'triangle', 0.06, 940); haptic([18, 30]);
+  } else if (c.kind === 'w2lv') {
+    weapon2Lv = Math.min(5, weapon2Lv + 1);
+    sfx(660, 0.12, 'sine', 0.05, 960);
   } else if (c.kind === 'coin') {
     bonusCoins += 18 + level * 3;
   } else {
@@ -1405,9 +1488,69 @@ function settleCoins() {
 }
 function comboMul() { return 1 + Math.min(0.40, Math.floor(combo / 10) * 0.02); }
 
-function fireWeapon() {
-  const w = WEAPONS[weaponKey];
-  const dmgBase = stats.dmg * comboMul() * coreMul() * rand(0.94, 1.06);
+/* ---------------- 5.5 主动技能：冲刺 / 星爆 ---------------- */
+function dashReady() { return dashCd <= 0; }
+function doDash() {
+  if (state !== 'playing' || dashCd > 0 || !stats) return;
+  let ax = 0, ay = 0;
+  const k = input.keys;
+  if (k['w'] || k['arrowup']) ay -= 1;
+  if (k['s'] || k['arrowdown']) ay += 1;
+  if (k['a'] || k['arrowleft']) ax -= 1;
+  if (k['d'] || k['arrowright']) ax += 1;
+  if (!ax && !ay && input.joyActive && input.jmag > 0.16) { ax = input.jdx; ay = input.jdy; }
+  if (!ax && !ay) { ax = Math.cos(player.facing); ay = Math.sin(player.facing); }
+  const m = hypot(ax, ay) || 1;
+  ax /= m; ay /= m;
+  dashT = DASH_TIME;
+  dashVx = ax * stats.speed * DASH_SPEED;
+  dashVy = ay * stats.speed * DASH_SPEED;
+  player.iframe = Math.max(player.iframe, 0.5);
+  dashCd = DASH_CD;
+  player.facing = Math.atan2(ay, ax);
+  for (let i = 0; i < 14; i++) addPart(player.x, player.y, [140, 245, 255], 1, 1.5);
+  addRing(player.x, player.y, [140, 245, 255], 46, 3);
+  sfx(760, 0.10, 'sine', 0.05, 1500);
+  haptic(12);
+  updateSkillHud();
+}
+function castUlt() {
+  if (state !== 'playing' || ultCharge < ULT_MAX) return;
+  ultCharge = 0;
+  ultLock = 14;
+  const R = viewRadius() * 1.05;
+  const dmg = stats.dmg * 9 * comboMul() * coreMul();
+  let hit = 0;
+  for (const e of enemies) {
+    if (e.dead) continue;
+    if (hypot(e.x - player.x, e.y - player.y) > R + e.r) continue;
+    e.hp -= e.boss ? dmg * 1.2 : dmg;
+    const a = Math.atan2(e.y - player.y, e.x - player.x);
+    const push = e.boss ? 70 : 300;
+    e.kx = Math.cos(a) * push; e.ky = Math.sin(a) * push;
+    e.slowT = Math.max(e.slowT, 2.2); e.slowAmt = Math.max(e.slowAmt, 0.4);
+    hit++;
+    if (e.hp <= 0) killEnemy(e);
+  }
+  addRing(player.x, player.y, [255, 236, 160], R, 10);
+  addRing(player.x, player.y, [255, 150, 200], R * 0.62, 7);
+  for (let i = 0; i < 44; i++) addPart(player.x, player.y, [255, 220, 140], 1, 2.6);
+  shakeBy(22); hitstop = Math.max(hitstop, 0.06);
+  player.iframe = Math.max(player.iframe, 0.8);
+  toast('<b>星爆</b> · 一次带走 ' + hit + ' 个目标', 1200);
+  sfx(110, 0.55, 'sawtooth', 0.09, 40);
+  sfx(900, 0.28, 'triangle', 0.06, 240);
+  haptic([40, 30, 60]);
+  updateSkillHud();
+}
+function addUlt(n) { if (ultLock > 0) return; if (ultCharge < ULT_MAX) ultCharge = Math.min(ULT_MAX, ultCharge + n); }
+function fireWeapon() { fireOne(weaponKey, weaponLv, evolved, 1); }
+function fireSecond() { if (weapon2Key) fireOne(weapon2Key, weapon2Lv, false, 0.46 + weapon2Lv * 0.09); }
+function fireOne(key, lv, evo, mul) {
+  const W = WEAPONS[key];
+  if (!W) return;
+  projTint = evo ? W.evo.color : W.color;
+  const dmgBase = stats.dmg * comboMul() * coreMul() * rand(0.94, 1.06) * (mul || 1);
   const r = 11 * stats.range;
   let closest = null, cd = 1e9;
   for (const e of enemies) {
@@ -1417,19 +1560,19 @@ function fireWeapon() {
   }
   let base = player.facing;
   if (closest) base = Math.atan2(closest.y - player.y, closest.x - player.x);
-  player.facing = base;
+  if (mul === 1) player.facing = base;
 
   const reach = clamp(Math.min(VW, VH) / cam.zoom * 0.60, 210, 760);
-  if (weaponKey === 'blade') {
-    const count = (evolved ? 3 : 1) + (weaponLv >= 3 ? 1 : 0) + (weaponLv >= 5 ? 1 : 0);
-    const gap = evolved ? 0.22 : 0.16;
+  if (key === 'blade') {
+    const count = (evo ? 3 : 1) + (lv >= 3 ? 1 : 0) + (lv >= 5 ? 1 : 0);
+    const gap = evo ? 0.22 : 0.16;
     for (let i = 0; i < count; i++) {
       const a = base + (i - (count - 1) / 2) * gap + rand(-0.03, 0.03);
-      projs.push(mkProj('blade', a, reach / 0.72, dmgBase * (evolved ? 0.8 : 1), 0.72,
-        { pierce: evolved ? 12 : (weaponLv >= 5 ? 6 : 3), r: evolved ? r * 1.45 : r }));
+      projs.push(mkProj('blade', a, reach / 0.72, dmgBase * (evo ? 0.8 : 1), 0.72,
+        { pierce: evo ? 12 : (lv >= 5 ? 6 : 3), r: evo ? r * 1.45 : r }));
     }
-  } else if (weaponKey === 'spread') {
-    if (evolved) {
+  } else if (key === 'spread') {
+    if (evo) {
       const n = 8;
       for (let i = 0; i < n; i++) {
         const a = base + i * TAU / n;
@@ -1437,45 +1580,44 @@ function fireWeapon() {
       }
       return;
     }
-    const n = weaponLv >= 5 ? 7 : weaponLv >= 3 ? 5 : 3;
+    const n = lv >= 5 ? 7 : lv >= 3 ? 5 : 3;
     for (let i = 0; i < n; i++) {
       const a = base + (i - (n - 1) / 2) * 0.17;
       projs.push(mkProj('shard', a, reach / 0.68, dmgBase, 0.68, { pierce: 1, r: r * 0.85 }));
     }
-  } else if (weaponKey === 'pierce') {
-    if (evolved) {
+  } else if (key === 'pierce') {
+    if (evo) {
       const len = viewRadius() * 2.4;
       const x2 = player.x + Math.cos(base) * len, y2 = player.y + Math.sin(base) * len;
-      addBeam(player.x, player.y, x2, y2, w.evo.color);
+      addBeam(player.x, player.y, x2, y2, W.evo.color);
       beamDamage(player.x, player.y, x2, y2, dmgBase * 2.4, 30);
       shakeBy(9);
       sfx(220, 0.18, 'sawtooth', 0.06, 90);
       return;
     }
-    projs.push(mkProj('lance', base, reach / 0.9, dmgBase * 1.35, 0.9, { pierce: weaponLv >= 5 ? 99 : 8, r: r * 1.1 }));
-  } else if (weaponKey === 'chain') {
-    projs.push(mkProj('chain', base, 1050, dmgBase, 0.6, { chains: (weaponLv >= 5 ? 6 : weaponLv >= 3 ? 4 : 2), r: r * 0.9, decay: evolved ? 1 : 0.86 }));
-  } else if (weaponKey === 'burst') {
-    const n = evolved ? 3 : 1;
+    projs.push(mkProj('lance', base, reach / 0.9, dmgBase * 1.35, 0.9, { pierce: lv >= 5 ? 99 : 8, r: r * 1.1 }));
+  } else if (key === 'chain') {
+    projs.push(mkProj('chain', base, 1050, dmgBase, 0.6, { chains: (lv >= 5 ? 6 : lv >= 3 ? 4 : 2), r: r * 0.9, decay: evo ? 1 : 0.86 }));
+  } else if (key === 'burst') {
+    const n = evo ? 3 : 1;
     for (let i = 0; i < n; i++) {
-      const a = base + (evolved ? (i - 1) * 0.34 : 0) + rand(-0.05, 0.05);
+      const a = base + (evo ? (i - 1) * 0.34 : 0) + rand(-0.05, 0.05);
       projs.push(mkProj('bomb', a, 900, dmgBase, 0.7, {
-        splash: (78 + stats.range * 18) * (evolved ? 1.5 : 1),
-        splashDmg: evolved ? 1.0 : 0.7,
+        splash: (78 + stats.range * 18) * (evo ? 1.5 : 1),
+        splashDmg: evo ? 1.0 : 0.7,
         r: r * 1.1
       }));
     }
-  } else if (weaponKey === 'orbit') {
-    /* 在 update 中结算 */
+  } else if (key === 'orbit') {
+    /* 在 update 中结算，副武器不使用 */
   }
-  if (stats.multishot) { /* 预留 */ }
 }
 function mkProj(kind, angle, speed, dmg, life, extra) {
   const p = {
     kind, x: player.x + Math.cos(angle) * 16, y: player.y + Math.sin(angle) * 16,
     vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, angle,
     dmg, life, maxLife: life, r: (extra && extra.r) || 9,
-    color: evolved ? WEAPONS[weaponKey].evo.color : WEAPONS[weaponKey].color,
+    color: (extra && extra.color) || projTint || (evolved ? WEAPONS[weaponKey].evo.color : WEAPONS[weaponKey].color),
     hitSet: [], pierce: (extra && extra.pierce) || 0, chains: (extra && extra.chains) || 0,
     decay: (extra && extra.decay) || 0.86, splash: (extra && extra.splash) || 0,
     splashDmg: (extra && extra.splashDmg) || 0, crit: Math.random() < stats.crit,
@@ -1542,6 +1684,7 @@ function killEnemy(e) {
   combo++;
   comboTimer = 1.6;
   if (combo > maxCombo) maxCombo = combo;
+  addUlt(e.boss ? 20 : e.type === 'elite' ? 5 : e.type === 'mini' ? 0.1 : 0.25);
   const gemN = e.boss ? 26 : e.type === 'elite' ? 8 : e.type === 'mini' ? 1 : 3;
   for (let i = 0; i < gemN; i++) spawnGem(e.x + rand(-16, 16), e.y + rand(-16, 16), e.boss || e.type === 'elite');
   addPart(e.x, e.y, e.color, e.boss ? 60 : e.type === 'elite' ? 22 : 9, e.boss ? 2 : 1);
@@ -1794,6 +1937,7 @@ function chestDrop() {
   if (level < MAX_LEVEL) addXp(Math.max(1, xpNeed - xp));
 }
 const ANCHORS = [
+  { t: 120, id:'a0', run() { toast('<b>2:00</b> · 副武器槽开启，下次升级可选第二把武器', 2400); sfx(520, 0.25, 'triangle', 0.05, 900); } },
   { t: 90,  id:'a1', run() { spawnEnemy('elite', { angle: rand(0, TAU), radius: 330 }); toast('<b>1:30</b> · 精英入画', 1500); haptic(25); } },
   { t: 180, id:'a2', run() { chestDrop(); } },
   { t: 360, id:'a3', run() { openAltar(); } },
@@ -1845,6 +1989,14 @@ function updateRun(dt) {
   }
   player.x += dx * stats.speed * dt + (player.kx || 0) * dt;
   player.y += dy * stats.speed * dt + (player.ky || 0) * dt;
+  if (dashT > 0) {
+    dashT -= dt;
+    player.x += dashVx * dt; player.y += dashVy * dt;
+    dashVx *= Math.pow(0.015, dt); dashVy *= Math.pow(0.015, dt);
+    addPart(player.x, player.y, [120, 235, 255], 1, 0.7);
+  }
+  if (dashCd > 0) dashCd = Math.max(0, dashCd - dt);
+  if (ultLock > 0) ultLock = Math.max(0, ultLock - dt);
   if (player.kx) { player.kx *= Math.pow(0.008, dt); if (Math.abs(player.kx) < 2) player.kx = 0; }
   if (player.ky) { player.ky *= Math.pow(0.008, dt); if (Math.abs(player.ky) < 2) player.ky = 0; }
 
@@ -1905,6 +2057,27 @@ function updateRun(dt) {
     fireClock -= dt;
     if (fireClock <= 0) { fireClock = 1 / Math.max(0.35, stats.rate); fireWeapon(); }
   }
+  if (weapon2Key) {
+    fireClock2 -= dt;
+    if (fireClock2 <= 0) {
+      fireClock2 = 1 / Math.max(0.40, stats.rate * (WEAPONS[weapon2Key].rate || 1) * 0.82);
+      fireSecond();
+    }
+  }
+
+  /* --- 4:00 起每 45 秒围猎：冲锋兽包抄，逼你用冲刺脱身 --- */
+  if (runT > 240) {
+    packClock -= dt;
+    if (packClock <= 0) {
+      packClock = 45;
+      const n = Math.min(14, 5 + Math.floor(runT / 120));
+      const a0 = rand(0, TAU);
+      for (let i = 0; i < n; i++) spawnEnemy('charger', { angle: a0 + i * TAU / n, radius: viewRadius() * 0.82 });
+      toast('<b>围猎</b> · 冲锋兽包抄，用冲刺脱身', 1500);
+      sfx(160, 0.4, 'square', 0.05, 90);
+    }
+  }
+  updateSkillHud();
 
   /* --- 子弹 --- */
   updateProjectiles(dt);
@@ -2510,6 +2683,16 @@ const ui = {
   hint: document.getElementById('hint')
 };
 function showOverlay(el, on) { if (el) el.classList.toggle('show', on); }
+function updateSkillHud() {
+  const dcd = document.getElementById('dashCd'), db = document.getElementById('dashBtn');
+  const ucd = document.getElementById('ultCd'), ub = document.getElementById('ultBtn'), ul = document.getElementById('ultLbl');
+  if (dcd) dcd.style.height = Math.round(clamp(dashCd / DASH_CD, 0, 1) * 100) + '%';
+  if (db) db.classList.toggle('ready', dashCd <= 0);
+  const p = clamp(ultCharge / ULT_MAX, 0, 1);
+  if (ucd) ucd.style.height = Math.round((1 - p) * 100) + '%';
+  if (ul) ul.textContent = ultCharge >= ULT_MAX ? '星爆 就绪' : ultLock > 0 ? '星爆 冷却' : '星爆 ' + Math.round(p * 100) + '%';
+  if (ub) { ub.classList.toggle('ready', ultCharge >= ULT_MAX); ub.classList.toggle('locked', ultCharge < ULT_MAX); }
+}
 function updateHud() {
   ui.kill.textContent = kills;
   coinsRun = settleCoins();
@@ -2740,6 +2923,8 @@ function resetRun() {
   weaponLv = 1; evolved = false; passLv = {}; banished.clear();
   rerolls = 3; banishes = 1; reviveUsed = false;
   fireClock = 0; spawnClock = 0; eliteClock = 14; tideClock = 300; bossClock = 0;
+  weapon2Key = null; weapon2Lv = 0; fireClock2 = 0; projTint = null;
+  dashCd = 0; dashT = 0; dashVx = 0; dashVy = 0; ultCharge = 0; packClock = 0; ultLock = 0;
   bossSpawned = false; tideNo = 0; novaClock = 1.1;
   for (const ov of [ui.menu, ui.endOv, ui.pauseOv, ui.levelOv]) showOverlay(ov, false);
   document.body.classList.remove('menu-open'); hitstop = 0; hitFlash = 0; orbitAngle = 0;
@@ -2887,6 +3072,16 @@ document.getElementById('pauseBtn').addEventListener('click', () => { if (state 
 document.getElementById('rerollBtn').addEventListener('click', reroll);
 document.getElementById('banishBtn').addEventListener('click', banish);
 document.getElementById('healBtn').addEventListener('click', healCard);
+function bindSkillBtn(id, fn) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const go = ev => { ev.preventDefault(); ev.stopPropagation(); fn(); };
+  el.addEventListener('pointerdown', go);
+  el.addEventListener('touchstart', go, { passive: false });
+  el.addEventListener('click', ev => ev.preventDefault());
+}
+bindSkillBtn('dashBtn', doDash);
+bindSkillBtn('ultBtn', castUlt);
 document.getElementById('tglHaptic').addEventListener('click', e => {
   save.settings.haptic = save.settings.haptic === false;
   persist();
@@ -2980,6 +3175,8 @@ function frame(now) {
     requestAnimationFrame(frame);
     return;
   }
+  const appEl = document.getElementById('app');
+  if (appEl) appEl.classList.toggle('run-on', state === 'playing' || state === 'paused');
   if (state === 'playing') {
     updateRun(Math.min(dt, 0.034));
     musicTick(dt);
@@ -2993,6 +3190,10 @@ function frame(now) {
 
 /* ---- 初始化 ---- */
 function init() {
+  const hintEl = document.getElementById('hint');
+  if (hintEl) hintEl.textContent = coarse
+    ? '拖动走位 · 自动攻击 · 右下两键：冲刺 / 星爆'
+    : '拖动走位 · 自动攻击 · Shift 冲刺 · E 星爆';
   loadSave();
   buildStars();
   resize();
@@ -3018,6 +3219,7 @@ window.__sb = {
       enemies: enemies.length, projs: projs.length, gems: gems.length, combo, maxCombo,
       passives: Object.assign({}, passLv),
       core: coreStacks, bonus: Math.round(bonusCoins), anchors: Object.keys(anchorsDone),
+      w2: weapon2Key, w2lv: weapon2Lv, dashCd: +dashCd.toFixed(2), ult: Math.round(ultCharge), pack: +packClock.toFixed(1),
       zoom: +cam.zoom.toFixed(3), baseZoom: +cam.baseZoom.toFixed(3),
       bossPh: (enemies.find(e => e.type === 'boss') || {}).ph || 0,
       onScreen: enemies.filter(e => Math.abs(e.x - player.x) < VW / cam.zoom / 2 && Math.abs(e.y - player.y) < VH / cam.zoom / 2).length
@@ -3052,6 +3254,8 @@ window.__sb = {
       list: enemies.slice(0, 6).map(e => ({t: e.type, x: Math.round(e.x), y: Math.round(e.y), r: Math.round(e.r), dead: !!e.dead, hp: Math.round(e.hp)})) };
   },
   altar() { openAltar(); return state; },
+  dash() { doDash(); return +dashCd.toFixed(2); },
+  ult() { castUlt(); return Math.round(ultCharge); },
   dmgBoss(f) { const b = enemies.find(e => e.type === 'boss'); if (!b) return 'no-boss'; b.hp = Math.max(1, b.hp - b.maxHp * (f || 0.4)); return b.hp; }
 };
 
