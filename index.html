@@ -436,6 +436,39 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
   .skbtn .skIcon{font-size:15px;}
   .skbtn .skLbl{font-size:8px;}
 }
+
+/* v2.7 星压过载：屏幕红晕 + 按钮变红 */
+#app.over::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:2;
+  background:radial-gradient(circle at 50% 55%,transparent 30%,rgba(255,74,110,.26) 100%);
+  animation:overPulse .9s ease-in-out infinite;}
+@keyframes overPulse{0%,100%{opacity:.55}50%{opacity:1}}
+.skbtn.over{border-color:rgba(255,110,140,.85)!important;box-shadow:0 0 18px rgba(255,80,120,.55)!important;}
+.skbtn.over .lbl{color:#ffb2c4!important;}
+
+/* v2.7 结算评级 */
+.gradeRow{display:flex;align-items:center;justify-content:center;gap:12px;margin:4px 0 12px;}
+.gradeRow b{font-size:52px;line-height:.86;font-weight:900;letter-spacing:0;padding:0 2px;}
+.gradeRow b.gS{color:#ffd45e;text-shadow:0 0 26px rgba(255,210,90,.75);}
+.gradeRow b.gA{color:var(--cyan);text-shadow:0 0 22px rgba(80,235,255,.65);}
+.gradeRow b.gB{color:var(--violet);text-shadow:0 0 18px rgba(180,140,255,.55);}
+.gradeRow b.gC{color:#8fa8c8;}
+.gradeRow span{font-size:11px;line-height:1.5;color:#9fb6d6;text-align:left;max-width:62%;}
+
+/* v2.7 状态标签：过载 / 黄金时刻 / 瞬时事件 */
+.evTag{position:fixed;top:76px;left:50%;transform:translateX(-50%);display:none;align-items:center;gap:9px;
+  padding:5px 15px;border-radius:999px;background:rgba(8,14,30,.80);border:1px solid rgba(255,210,110,.55);
+  box-shadow:0 0 22px rgba(255,200,90,.28);font-size:11px;letter-spacing:.6px;white-space:nowrap;z-index:6;}
+.evTag.on{display:flex;}
+.evTag b{font-size:11px;font-weight:700;color:#ffd45e;}
+.evTag span{color:#cfe2f7;font-variant-numeric:tabular-nums;}
+.evTag.over{border-color:rgba(255,110,140,.75);box-shadow:0 0 24px rgba(255,80,120,.40);}
+.evTag.over b{color:#ff9fb4;}
+.evTag.misc{border-color:rgba(120,200,255,.55);box-shadow:0 0 20px rgba(90,190,255,.25);}
+.evTag.misc b{color:#8fdcff;}
+@media (max-width:900px){.evTag{top:56px;font-size:9px;padding:3px 10px;gap:6px;letter-spacing:0;}
+.evTag b{font-size:9px;}
+.gradeRow b{font-size:40px;}
+.gradeRow span{font-size:10px;}}
 </style>
 </head>
 <body>
@@ -463,6 +496,8 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
   <div class="t">连击</div>
   <div class="b" id="comboBonus">伤害 +0%</div>
 </div>
+
+<div class="hud evTag" id="evTag"><b id="evName">黄金时刻</b><span id="evLeft">16s</span></div>
 
 <div class="bossWrap" id="bossWrap">
   <div class="bn" id="bossName">深渊母体</div>
@@ -529,8 +564,8 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
     <div class="scr" data-scr="setup">
       <div class="secTitle">1 · 模式</div>
       <div class="seg g2" id="modeSel">
-        <button type="button" class="opt active" data-mode="standard"><b>标准模式 · 15 分钟</b><small>12:00 深渊母体降临，击败它即通关</small></button>
-        <button type="button" class="opt" data-mode="endless"><b>无限模式 · 无上限</b><small>每 5 分钟一次潮汐，难度无止境，比谁活得久</small></button>
+        <button type="button" class="opt active" data-mode="standard"><b>标准模式 · 6 分钟</b><small>4:40 深渊母体降临，6:00 前击败它即通关</small></button>
+        <button type="button" class="opt" data-mode="endless"><b>无限模式 · 无上限</b><small>每 2 分钟一次潮汐，难度无止境，比谁活得久</small></button>
       </div>
       <div class="secTitle">2 · 难度</div>
       <div class="seg g3" id="diffSel">
@@ -627,6 +662,7 @@ html.rot .overlay,html.rot .panel.menuPanel,html.rot .scr{touch-action:auto;}
       <div class="stat"><small>金币</small><b id="finalCoins">0</b></div>
       <div class="stat"><small>等级</small><b id="finalLevel">1</b></div>
     </div>
+    <div class="gradeRow"><b id="gradeLetter" class="gB">B</b><span id="gradeTip">评级依据：击杀密度、最高连击、是否破关、存活时长</span></div>
     <div class="tiny" id="endNote"></div>
     <div class="nextGoal" id="nextGoal"></div>
     <div class="shop" id="endShop" style="margin-top:12px"></div>
@@ -719,7 +755,7 @@ const ACHS = [
   { id:'lv15',    name:'成型',         desc:'单局升到 15 级',           coin:120, check:r=>r.level>=15 },
   { id:'evo',     name:'进化',         desc:'首次完成武器进化',         coin:200, check:r=>r.evolved },
   { id:'killboss',name:'母体已殁',     desc:'击败深渊母体',             coin:400, check:r=>r.cleared },
-  { id:'t10',     name:'十分钟',       desc:'单局存活 10 分钟',         coin:200, check:r=>r.time>=600 },
+  { id:'t10',     name:'十分钟',       desc:'单局存活 10 分钟（无尽）', coin:200, check:r=>r.time>=600 },
   { id:'endless10',name:'无尽之十',    desc:'无限模式存活 10 分钟',     coin:300, check:r=>r.mode==='endless'&&r.time>=600 },
   { id:'combo100',name:'手感发热',     desc:'单次连击达到 100',         coin:160, check:r=>r.maxCombo>=100 },
   { id:'night',   name:'噩梦行者',     desc:'在噩梦难度通关',           coin:600, check:r=>r.cleared&&r.diff==='nightmare' }
@@ -1055,7 +1091,26 @@ let coreStacks = 0, bonusCoins = 0, dmgLog = [], anchorsDone = {}, altarMode = f
 /* v2.5：副武器槽 / 冲刺 / 星爆 / 围猎波 */
 let weapon2Key = null, weapon2Lv = 0, fireClock2 = 0, projTint = null;
 let dashCd = 0, dashT = 0, dashVx = 0, dashVy = 0;
-let ultCharge = 0, packClock = 0, ultLock = 0;
+let ultCharge = 0, packClock = 0, ultLock = 0, bossArmor = 0;
+/* v2.7 星压过载：充满不是终点，可以继续压着换更大收益，代价是受伤更重 */
+let overT = 0, overTaught = false;
+const OVER_MAX = 6;
+const overFrac = () => clamp(overT / OVER_MAX, 0, 1);
+const overDmg = () => 1 + overFrac() * 0.60;
+const overHurtMul = () => 1 + overFrac() * 0.50;
+/* v2.7 局内随机事件：黄金时刻 / 星雨 / 盾阵 */
+let eventClock = 0, eventKind = '', goldenT = 0, lastEvent = '', beatClock = 0;
+let evTagT = 0, evTagMisc = '';
+let evBoxEl = null, evNameEl = null, evLeftEl = null;
+/* v2.5.1：星痕 —— 无限微成长，保证 60 级前每次升级都有实感 */
+let marks = { dmg:0, rate:0, spd:0, hp:0 };
+const MARK_KEYS = ['dmg', 'rate', 'spd', 'hp'];
+const MARK_INFO = {
+  dmg:  { name:'星痕·锐', icon:'✦', desc:'伤害 +3%' },
+  rate: { name:'星痕·疾', icon:'⟡', desc:'攻速 +2.5%' },
+  spd:  { name:'星痕·行', icon:'⇢', desc:'移速 +1.5%' },
+  hp:   { name:'星痕·韧', icon:'❖', desc:'最大生命 +8' }
+};
 const DASH_CD = 3.2, DASH_TIME = 0.22, DASH_SPEED = 4.6, ULT_MAX = 100;
 const DMG_SRC = { grunt:'群怪', mini:'分裂体', charger:'冲锋兽', shooter:'射手', shield:'盾卫', elite:'精英', boss:'深渊母体', bullet:'弹幕', unknown:'未知' };
 let state = 'menu', mode = 'standard', diffKey = 'easy', charKey = 'star', weaponKey = 'blade';
@@ -1084,14 +1139,14 @@ const TYPES = {
   shield:  { r:18, hp:2.00, spd:0.58, dmg:1.15, color:[120,190,255], name:'持盾者' },
   elite:   { r:24, hp:4.20, spd:0.74, dmg:1.60, color:[255,172,70],  name:'精英' },
   mini:    { r:10, hp:0.48, spd:1.30, dmg:0.80, color:[120,255,180], name:'裂片' },
-  boss:    { r:56, hp:46,   spd:0.52, dmg:2.10, color:[255,86,160],  name:'深渊母体' }
+  boss:    { r:56, hp:46,   spd:0.52, dmg:1.55, color:[255,86,160],  name:'深渊母体' }
 };
 function enemyScale() {
   const d = DIFFS[diffKey];
   const t = runT;
-  const hp = (34 + t * 0.55 + Math.pow(t / 60, 1.55) * 6.5) * d.hp * (mode === 'endless' ? 1 + Math.floor(t / 300) * 0.14 : 1);
-  const dmg = (4.0 + t * 0.034) * d.dmg;
-  const spd = (150 + Math.min(t * 0.16, 80)) * d.spd;
+  const hp = (34 + t * 0.55 + Math.pow(t / 45, 1.55) * 6.5) * d.hp * (mode === 'endless' ? 1 + Math.floor(t / 150) * 0.14 : 1);
+  const dmg = (4.0 + t * 0.045) * d.dmg;
+  const spd = (150 + Math.min(t * 0.20, 80)) * d.spd;
   return { hp, dmg, spd, diff: d };
 }
 function spawnEnemy(type, opt) {
@@ -1122,11 +1177,23 @@ function spawnEnemy(type, opt) {
     born: 0
   };
   if (type === 'boss') {
-    e.hp = e.maxHp = sc.hp * T.hp * 0.75 * 12;
+    e.hp = e.maxHp = sc.hp * T.hp * 0.75 * 26;
     e.dmg = sc.dmg * T.dmg;
     bossRef = e;
+    /* 决战开场：小怪退散、满血、星爆充满 —— 最后 2 分钟是干净的一对一 */
+    for (let i = enemies.length - 1; i >= 0; i--) {
+      const o = enemies[i];
+      if (o.dead || o.boss) continue;
+      addPart(o.x, o.y, o.color, 5, 0.8, 2.4);
+      enemies.splice(i, 1);
+    }
+    player.hp = player.maxHp;
+    player.iframe = Math.max(player.iframe, 2.0);
+    bossArmor = 0.22;                 /* 决战减伤：让最后 2 分钟打得下去 */
+    ultCharge = ULT_MAX;
+    addRing(player.x, player.y, [255, 226, 130], 120, 6);
     document.getElementById('bossWrap').classList.add('on');
-    toast('<b>深渊母体</b> 降临', 2200);
+    toast('<b>深渊母体</b> 降临 · 小怪退散，星爆已充满', 2400);
     haptic([45, 70, 45]);
     sfx(80, 0.9, 'sawtooth', 0.09, 40);
   }
@@ -1138,19 +1205,38 @@ function pickSpawnType() {
   const t = runT;
   const r = Math.random();
   const w = [
-    ['grunt', t < 20 ? 1 : 0.52],
-    ['charger', t > 35 ? 0.20 : 0],
-    ['shooter', t > 60 ? 0.16 : 0],
-    ['splitter', t > 90 ? 0.14 : 0],
-    ['shield', t > 120 ? 0.12 : 0]
+    ['grunt', t < 12 ? 1 : 0.52],
+    ['charger', t > 20 ? 0.20 : 0],
+    ['shooter', t > 34 ? 0.16 : 0],
+    ['splitter', t > 52 ? 0.14 : 0],
+    ['shield', t > 70 ? 0.12 : 0]
   ];
   const total = w.reduce((s, x) => s + x[1], 0);
   let acc = 0, pick = r * total;
   for (const [k, v] of w) { acc += v; if (pick <= acc) return k; }
   return 'grunt';
 }
-function spawnGem(x, y, big) {
-  gems.push({ x, y, r: big ? 8 : 5, vx: rand(-40, 40), vy: rand(-40, 40), age: 0, value: big ? 3 : 1, phase: rand(0, TAU), pulled: false });
+/* v2.6 经验分层：越到后期，掉落越少、单颗越贵——同量经验，实体数大幅下降 */
+const XP_TIERS = [
+  { t: 0,   value: 1,  rate: 1.00, r: 5, color: [92, 238, 255],  name: '星尘' },
+  { t: 120, value: 6,  rate: 0.55, r: 7, color: [176, 134, 255], name: '星芒' },
+  { t: 240, value: 22, rate: 0.30, r: 9, color: [255, 208, 96],  name: '星耀' }
+];
+function xpTierIdx() {
+  let i = 0;
+  for (let k = 0; k < XP_TIERS.length; k++) if (runT >= XP_TIERS[k].t) i = k;
+  return i;
+}
+function spawnGem(x, y, opt) {
+  const ti = xpTierIdx(), T = XP_TIERS[ti];
+  let value = T.value, r = T.r, color = T.color, tier = ti;
+  if (opt === true) { value *= 3; r += 2; }              /* 兼容旧调用：大颗宝石 */
+  else if (opt && typeof opt === 'object') {
+    if (opt.tier !== undefined) { const S = XP_TIERS[opt.tier]; tier = opt.tier; value = S.value; r = S.r; color = S.color; }
+    if (opt.mul) value *= opt.mul;
+    if (opt.value) value = opt.value;
+  }
+  gems.push({ x, y, r, vx: rand(-40, 40), vy: rand(-40, 40), age: 0, value, color, tier, phase: rand(0, TAU), pulled: false });
 }
 function addPart(x, y, color, n, strength, size) {
   if (parts.length > 320) return;
@@ -1201,14 +1287,14 @@ function computeStats() {
   const willDmg = 1 + willT * 0.05;
   const willRate = 1 + willT * 0.03;
   const s = {
-    maxHp: Math.round((112 + u.hp * 9 + g('vit') * 16) * c.hp),
-    dmg: (24 + u.atk * 3) * w.dmg * wScale * (1 + g('giant') * 0.04) * c.atk * lvScale * willDmg,
-    rate: 1.90 * (1 + u.spd * 0.05) * (1 + g('hast') * 0.10) * w.rate * c.as * willRate,
+    maxHp: Math.round((112 + u.hp * 9 + g('vit') * 16) * c.hp) + marks.hp * 8,
+    dmg: (24 + u.atk * 3) * w.dmg * wScale * (1 + g('giant') * 0.04) * c.atk * lvScale * willDmg * (1 + marks.dmg * 0.03),
+    rate: 1.90 * (1 + u.spd * 0.05) * (1 + g('hast') * 0.10) * w.rate * c.as * willRate * (1 + marks.rate * 0.025),
     magnet: 108 * (1 + u.mag * 0.10) * (1 + g('magnet') * 0.22),
     armor: Math.min(0.70, u.arm * 0.02 + g('armor') * 0.06 + c.armor),
     crit: 0.05 + g('crit') * 0.08,
     critMult: 1.9 + g('crit') * 0.12,
-    speed: 170 * c.spd * (1 + g('swift') * 0.07),
+    speed: 170 * c.spd * (1 + g('swift') * 0.07 + marks.spd * 0.015),
     range: 1 + g('giant') * 0.10,
     vamp: g('vampire') * 0.7,
     frost: g('frost') * 0.08,
@@ -1239,7 +1325,7 @@ function cardPool() {
     pool.push({ kind:'weapon', key:'weapon', weight: 210 });
   }
   const owned = Object.keys(passLv).filter(k => passLv[k] > 0).length;
-  const slotsFull = owned >= 5;
+  const slotsFull = owned >= (level >= 30 ? 6 : 5);
   const reqKey = evolved ? null : w.evo.req;
   for (const k in PASSIVES) {
     const P = PASSIVES[k];
@@ -1249,12 +1335,15 @@ function cardPool() {
     if (lv === 0 && slotsFull && !isReq) continue;   /* 5 个被动槽，进化所需永远可拿 */
     pool.push({ kind:'passive', key:k, weight: isReq ? 220 : 66 });
   }
-  /* 3:00 起开放第二个武器槽 */
-  if (runT >= 120) {
-    if (!weapon2Key) pool.push({ kind:'w2', key:'w2pick', weight: 170 });
+  /* 1:00 起开放第二个武器槽 */
+  if (runT >= 60) {
+    if (!weapon2Key) pool.push({ kind:'w2', key:'w2pick', weight: 140 });
     else if (weapon2Lv < 5) pool.push({ kind:'w2lv', key:'w2lv', weight: 150 });
   }
-  pool.push({ kind:'coin', key:'coin', weight: 12 });
+  /* 星痕：永远在池里，无限叠加 */
+  const mk = MARK_KEYS.slice().sort(() => Math.random() - 0.5).slice(0, 2);
+  for (const k of mk) pool.push({ kind:'mark', key:k, weight: 78 });
+  pool.push({ kind:'coin', key:'coin', weight: 8 });
   if (player.hp < player.maxHp * 0.72) pool.push({ kind:'heal', key:'heal', weight: 30 });
   return pool;
 }
@@ -1300,6 +1389,10 @@ function cardInfo(desc) {
       body:'副武器伤害与出手节奏提升，不占被动槽。', lv:'Lv.' + weapon2Lv + ' → ' + nl
     };
   }
+  if (desc.kind === 'mark') {
+    const M = MARK_INFO[desc.key], have = marks[desc.key] || 0;
+    return { kind:'mark', key:desc.key, icon:M.icon, title:M.name, body:M.desc + '。可无限叠加，当前 ×' + have + '。', lv:'×' + have + ' → ×' + (have + 1) };
+  }
   if (desc.kind === 'coin') return { kind:'utility', key:'coin', icon:'🪙', title:'星尘兑换', body:'立刻获得 ' + (18 + level * 3) + ' 金币。', lv:'补给' };
   return { kind:'utility', key:'heal', icon:'🌿', title:'生命涌泉', body:'回复最大生命的 35%，并 +8 金币。', lv:'补给' };
 }
@@ -1344,11 +1437,12 @@ function openLevelUp() {
   document.getElementById('lvTools').style.display = '';
   document.getElementById('lvHint').textContent = coarse ? '点卡片选择' : '按 1 / 2 / 3 选择 · R 重抽 · B 放弃';
   document.getElementById('lvTop').textContent = '等级 ' + level + ' · ' + currentWeaponName() + ' Lv.' + weaponLv + (evolved ? '（已进化）' : '')
-    + (weapon2Key ? ' · 副 ' + WEAPONS[weapon2Key].name + ' Lv.' + weapon2Lv : '');
+    + (weapon2Key ? ' · 副 ' + WEAPONS[weapon2Key].name + ' Lv.' + weapon2Lv : '')
+    + ' · 星痕 ×' + (marks.dmg + marks.rate + marks.spd + marks.hp);
   showOverlay(document.getElementById('levelOverlay'), true);
   sfx(660, 0.1, 'triangle', 0.05, 990);
 }
-/* 6:00 深渊祭坛：三选一，不消耗重抽/放弃 */
+/* 3:30 深渊祭坛：三选一，不消耗重抽/放弃 */
 function openAltar() {
   if (state !== 'playing') return;
   altarMode = true;
@@ -1360,7 +1454,7 @@ function openAltar() {
     { kind:'altar', key:'lvl',    icon:'✧', title:'星髓灌注', body:'等级 +2，并掉落一圈经验宝石。', lv:'祭坛' }
   ];
   renderCards();
-  document.getElementById('lvKicker').textContent = 'ALTAR · 6:00';
+  document.getElementById('lvKicker').textContent = 'ALTAR · 3:30';
   document.getElementById('lvTitle').innerHTML = '深渊<span>祭坛</span>';
   document.getElementById('lvTools').style.display = 'none';
   document.getElementById('lvHint').textContent = coarse ? '点卡片选择，不消耗重抽' : '按 1 / 2 / 3 选择，不消耗重抽';
@@ -1422,15 +1516,19 @@ function takeCard(i) {
       addRing(player.x, player.y, [130, 255, 190], 60, 4);
     } else {
       level += 2;
-      xpNeed = Math.round(8 + level * 4.4 + Math.pow(level, 1.7) * 0.42);
+      xpNeed = Math.round(7 + level * 3.4 + Math.pow(level, 1.7) * 0.30);
       xp = 0;
-      for (let i = 0; i < 12; i++) {
-        const a = i * TAU / 12;
-        spawnGem(player.x + Math.cos(a) * 120, player.y + Math.sin(a) * 120, true);
+      for (let i = 0; i < 10; i++) {
+        const a = i * TAU / 10;
+        spawnGem(player.x + Math.cos(a) * 120, player.y + Math.sin(a) * 120, { mul: 3 });
       }
       addRing(player.x, player.y, [190, 230, 255], 70, 4);
     }
     refreshStats();
+  } else if (c.kind === 'mark') {
+    marks[c.key] = (marks[c.key] || 0) + 1;
+    refreshStats();
+    addText(player.x, player.y - 26, '+' + (MARK_INFO[c.key] ? MARK_INFO[c.key].name : '星痕'), [190, 230, 255], 12);
   } else if (c.kind === 'w2') {
     weapon2Key = c.key; weapon2Lv = 1; fireClock2 = 0.35;
     toast('<b>' + WEAPONS[c.key].name + '</b> 入手 · 副武器开始出手', 1700);
@@ -1483,7 +1581,7 @@ function coreMul() { return 1 + coreStacks * 0.03; }
 /* 结算金币：击杀量 + 存活时长 + 事件赏金，再乘难度与幸运 */
 function settleCoins() {
   const d = DIFFS[diffKey] || { coin: 1 };
-  const raw = 20 + kills * 0.55 + (runT / 60) * 95 + bonusCoins;
+  const raw = 20 + kills * 1.50 + (runT / 60) * 300 + bonusCoins;
   return Math.max(0, Math.round(raw * d.coin * stats.luck));
 }
 function comboMul() { return 1 + Math.min(0.40, Math.floor(combo / 10) * 0.02); }
@@ -1516,10 +1614,10 @@ function doDash() {
 }
 function castUlt() {
   if (state !== 'playing' || ultCharge < ULT_MAX) return;
-  ultCharge = 0;
-  ultLock = 14;
-  const R = viewRadius() * 1.05;
-  const dmg = stats.dmg * 9 * comboMul() * coreMul();
+  const f = overFrac();
+  ultCharge = 0; ultLock = 14; overT = 0;
+  const R = viewRadius() * (1.05 + f * 0.30);
+  const dmg = stats.dmg * (9 + f * 6) * comboMul() * coreMul();
   let hit = 0;
   for (const e of enemies) {
     if (e.dead) continue;
@@ -1537,20 +1635,46 @@ function castUlt() {
   for (let i = 0; i < 44; i++) addPart(player.x, player.y, [255, 220, 140], 1, 2.6);
   shakeBy(22); hitstop = Math.max(hitstop, 0.06);
   player.iframe = Math.max(player.iframe, 0.8);
-  toast('<b>星爆</b> · 一次带走 ' + hit + ' 个目标', 1200);
+  toast('<b>星爆</b> · 一次带走 ' + hit + ' 个目标' + (f > 0.5 ? ' · 过载加成' : ''), 1200);
   sfx(110, 0.55, 'sawtooth', 0.09, 40);
   sfx(900, 0.28, 'triangle', 0.06, 240);
   haptic([40, 30, 60]);
   updateSkillHud();
 }
 function addUlt(n) { if (ultLock > 0) return; if (ultCharge < ULT_MAX) ultCharge = Math.min(ULT_MAX, ultCharge + n); }
+/* 压满 6 秒自动爆发：范围更大、伤害更高，还回一口血 */
+function burstUlt() {
+  if (state !== 'playing' || ultCharge < ULT_MAX) return;
+  ultCharge = 0; ultLock = 16; overT = 0;
+  const R = viewRadius() * 1.40;
+  const dmg = stats.dmg * 12 * comboMul() * coreMul();
+  let hit = 0;
+  for (const e of enemies) {
+    if (e.dead) continue;
+    if (hypot(e.x - player.x, e.y - player.y) > R + e.r) continue;
+    e.hp -= e.boss ? dmg * 1.2 : dmg;
+    e.slowT = Math.max(e.slowT, 2.6); e.slowAmt = Math.max(e.slowAmt, 0.5);
+    hit++;
+    if (e.hp <= 0) killEnemy(e);
+  }
+  player.hp = Math.min(player.maxHp, player.hp + player.maxHp * 0.15);
+  addRing(player.x, player.y, [255, 120, 150], R, 14);
+  addRing(player.x, player.y, [255, 240, 170], R * 0.7, 9);
+  for (let i = 0; i < 60; i++) addPart(player.x, player.y, [255, 200, 130], 1, 3.0);
+  shakeBy(30); hitstop = Math.max(hitstop, 0.09); hitFlash = 0.5;
+  player.iframe = Math.max(player.iframe, 1.2);
+  toast('<b>压满爆发</b> · 一下带走 ' + hit + ' 个目标', 1500);
+  sfx(90, 0.7, 'sawtooth', 0.10, 35); sfx(880, 0.35, 'triangle', 0.07, 200);
+  haptic([60, 40, 90]);
+  updateSkillHud();
+}
 function fireWeapon() { fireOne(weaponKey, weaponLv, evolved, 1); }
 function fireSecond() { if (weapon2Key) fireOne(weapon2Key, weapon2Lv, false, 0.46 + weapon2Lv * 0.09); }
 function fireOne(key, lv, evo, mul) {
   const W = WEAPONS[key];
   if (!W) return;
   projTint = evo ? W.evo.color : W.color;
-  const dmgBase = stats.dmg * comboMul() * coreMul() * rand(0.94, 1.06) * (mul || 1);
+  const dmgBase = stats.dmg * comboMul() * coreMul() * overDmg() * rand(0.94, 1.06) * (mul || 1);
   const r = 11 * stats.range;
   let closest = null, cd = 1e9;
   for (const e of enemies) {
@@ -1685,8 +1809,13 @@ function killEnemy(e) {
   comboTimer = 1.6;
   if (combo > maxCombo) maxCombo = combo;
   addUlt(e.boss ? 20 : e.type === 'elite' ? 5 : e.type === 'mini' ? 0.1 : 0.25);
-  const gemN = e.boss ? 26 : e.type === 'elite' ? 8 : e.type === 'mini' ? 1 : 3;
-  for (let i = 0; i < gemN; i++) spawnGem(e.x + rand(-16, 16), e.y + rand(-16, 16), e.boss || e.type === 'elite');
+  const ti = xpTierIdx();
+  let gemN;
+  if (e.boss) gemN = 8;
+  else if (e.type === 'elite') gemN = 4;
+  else if (e.type === 'mini') gemN = 1;
+  else gemN = ti === 0 ? 2 : (Math.random() < XP_TIERS[ti].rate ? 1 : 0);
+  for (let i = 0; i < gemN; i++) spawnGem(e.x + rand(-16, 16), e.y + rand(-16, 16), { tier: ti, mul: e.boss ? 2 : 1 });
   addPart(e.x, e.y, e.color, e.boss ? 60 : e.type === 'elite' ? 22 : 9, e.boss ? 2 : 1);
   addRing(e.x, e.y, e.color, e.r, e.boss ? 5 : 2);
   if (e.type === 'splitter') {
@@ -1717,7 +1846,8 @@ function hurtPlayer(dmg, src) {
   if (player.iframe > 0 || state !== 'playing') return;
   dmgLog.push({ src: src || 'unknown', dmg: Math.round(dmg), t: runT });
   if (dmgLog.length > 40) dmgLog.shift();
-  const d = dmg * (1 - stats.armor);
+  const early = runT < 90 ? 0.75 : 1;      /* 开局 90 秒减伤 25%，别在 1 分钟被劝退 */
+  const d = dmg * (1 - Math.min(0.72, stats.armor + bossArmor)) * early * overHurtMul();
   player.hp -= d;
   player.iframe = 0.60;
   hitFlash = 0.30;
@@ -1925,25 +2055,61 @@ function updateEnemies(dt) {
 /* ---------------- 8. 主更新 ---------------- */
 let novaClock = 1.1, bossSpawned = false, hudClock = 0, tideNo = 0, willClock = 30;
 
-/* 固定节奏锚点：让 12 分钟有可预期的五个阶段 */
+/* 局内随机事件：三选一，连着两次不重复 */
+function triggerEvent() {
+  const pool = ['golden', 'starfall', 'phalanx'].filter(k => k !== lastEvent);
+  const k = pool[Math.floor(Math.random() * pool.length)];
+  lastEvent = k; eventKind = k;
+  if (k === 'golden') {
+    goldenT = 16;
+    toast('<b>黄金时刻</b> · 16 秒内拾取的经验翻倍', 1900);
+    addRing(player.x, player.y, [255, 220, 120], 140, 6);
+    sfx(720, 0.3, 'triangle', 0.06, 1080); haptic(20);
+  } else if (k === 'starfall') {
+    const n = 9, base = rand(0, TAU);
+    for (let i = 0; i < n; i++) {
+      const a = base + i * TAU / n + rand(-0.2, 0.2), rr = rand(170, 300);
+      spawnGem(player.x + Math.cos(a) * rr, player.y + Math.sin(a) * rr, { mul: 2 });
+    }
+    addRing(player.x, player.y, [255, 208, 96], 200, 5);
+    evTagMisc = '星雨 · 高倍经验在场上'; evTagT = 9;
+    toast('<b>星雨</b> · 九颗高倍经验落在场上，去捡', 1900);
+    sfx(640, 0.28, 'sine', 0.06, 960); haptic(18);
+  } else {
+    const a0 = rand(0, TAU), R = viewRadius() * 0.55;
+    for (let i = 0; i < 3; i++) {
+      spawnEnemy('shield', { angle: a0 + (i - 1) * 0.22, radius: R });
+    }
+    for (let i = 0; i < 2; i++) {
+      spawnEnemy('shooter', { angle: a0 + (i - 0.5) * 0.30, radius: R * 1.32 });
+    }
+    evTagMisc = '盾阵 · 别正面硬撞'; evTagT = 8;
+    toast('<b>盾阵</b> · 三盾在前、两射在后，绕后或冲刺穿过去', 2000);
+    sfx(180, 0.35, 'square', 0.05, 90); haptic([22, 36, 22]);
+  }
+}
+
+/* 固定节奏锚点：6 分钟一局，每隔约 45 秒必有一个新东西 */
 function chestDrop() {
   toast('<b>补给箱</b> · 免费升级 + 一圈经验', 1900);
   haptic([20, 40, 20]);
-  for (let i = 0; i < 14; i++) {
-    const a = i * TAU / 14;
-    spawnGem(player.x + Math.cos(a) * rand(90, 150), player.y + Math.sin(a) * rand(90, 150), true);
+  for (let i = 0; i < 8; i++) {
+    const a = i * TAU / 8;
+    spawnGem(player.x + Math.cos(a) * rand(90, 150), player.y + Math.sin(a) * rand(90, 150), { mul: 3 });
   }
   addRing(player.x, player.y, [255, 210, 120], 90, 5);
   if (level < MAX_LEVEL) addXp(Math.max(1, xpNeed - xp));
 }
 const ANCHORS = [
-  { t: 120, id:'a0', run() { toast('<b>2:00</b> · 副武器槽开启，下次升级可选第二把武器', 2400); sfx(520, 0.25, 'triangle', 0.05, 900); } },
-  { t: 90,  id:'a1', run() { spawnEnemy('elite', { angle: rand(0, TAU), radius: 330 }); toast('<b>1:30</b> · 精英入画', 1500); haptic(25); } },
-  { t: 180, id:'a2', run() { chestDrop(); } },
-  { t: 360, id:'a3', run() { openAltar(); } },
-  { t: 540, id:'a4', run() {
+  { t: 45,  id:'a1', run() { spawnEnemy('elite', { angle: rand(0, TAU), radius: 330 }); toast('<b>0:45</b> · 精英入画', 1500); haptic(25); } },
+  { t: 60,  id:'a0', run() { toast('<b>1:00</b> · 副武器槽开启，下次升级可选第二把武器', 2400); sfx(520, 0.25, 'triangle', 0.05, 900); } },
+  { t: 120, id:'a2', run() { chestDrop(); } },
+  { t: 122.4, id:'xp1', run() { toast('经验<b>升阶 · 星芒</b> · 单颗 6 点，掉落更少', 2200); haptic(15); } },
+  { t: 210, id:'a3', run() { openAltar(); } },
+  { t: 242.4, id:'xp2', run() { toast('经验<b>升阶 · 星耀</b> · 单颗 22 点，地上不再堆成一片', 2200); haptic(15); } },
+  { t: 200, id:'a4', run() {
       for (let i = 0; i < 2; i++) spawnEnemy('elite', { angle: rand(0, TAU), radius: 300 });
-      toast('<b>9:00</b> · 双精英压境', 1500); haptic([25, 45, 25]);
+      toast('<b>3:20</b> · 双精英压境', 1500); haptic([25, 45, 25]);
     } }
 ];
 
@@ -2012,31 +2178,32 @@ function updateRun(dt) {
 
   /* --- 生成 --- */
   const d = DIFFS[diffKey];
+  const bossFight = !!(bossRef && !bossRef.dead);   /* 决战：只留母体，一对一见真章，也更省性能 */
   spawnClock -= dt;
-  if (spawnClock <= 0 && enemies.length < 170) {
-    spawnClock = Math.max(0.10, 0.50 - runT * 0.0040) / d.rate;
-    const n = (runT > 420 && Math.random() < 0.3) ? 4
-            : (runT > 180 && Math.random() < 0.35) ? 3
-            : (runT > 40 && Math.random() < 0.5) ? 2 : 1;
+  if (spawnClock <= 0 && enemies.length < (coarse ? 105 : 130) && !bossFight) {
+    spawnClock = Math.max(0.10, 0.42 - runT * 0.0018) / d.rate;
+    const n = (runT > 165 && Math.random() < 0.3) ? 4
+            : (runT > 75 && Math.random() < 0.35) ? 3
+            : (runT > 30 && Math.random() < 0.5) ? 2 : 1;
     for (let i = 0; i < n; i++) spawnEnemy();
   }
   eliteClock -= dt;
-  if (eliteClock <= 0) {
-    eliteClock = Math.max(7, 15 - runT * 0.012) / d.rate;
+  if (eliteClock <= 0 && !bossFight) {
+    eliteClock = Math.max(5.5, 13 - runT * 0.024) / d.rate;
     if (runT > 25 && Math.random() < 0.55 * d.elite) spawnEnemy('elite');
   }
 
   /* --- 模式时间轴 --- */
   if (mode === 'standard') {
-    if (!bossSpawned && runT >= 720) {
+    if (!bossSpawned && runT >= 280) {
       bossSpawned = true;
-      spawnEnemy('boss', { angle: rand(0, TAU), radius: viewRadius() * 0.55 });
+      spawnEnemy('boss', { angle: -Math.PI / 2, radius: viewRadius() * 0.50 });
     }
-    if (runT >= 900) { endRun(false, '时间耗尽，深渊母体仍未被击败'); return; }
+    if (runT >= 360) { endRun(false, '时间耗尽，深渊母体仍未被击败'); return; }
   } else {
     tideClock -= dt;
     if (tideClock <= 0) {
-      tideClock = 300;
+      tideClock = 120;
       tideNo++;
       toast('潮汐 <b>第 ' + (tideNo + 1) + ' 波</b> · 敌人全面增幅', 2000);
       shakeBy(12);
@@ -2065,18 +2232,56 @@ function updateRun(dt) {
     }
   }
 
-  /* --- 4:00 起每 45 秒围猎：冲锋兽包抄，逼你用冲刺脱身 --- */
-  if (runT > 240) {
+  /* --- 2:30 起每 36 秒围猎：冲锋兽包抄，逼你用冲刺脱身 --- */
+  if (runT > 150 && !bossFight) {
     packClock -= dt;
     if (packClock <= 0) {
-      packClock = 45;
-      const n = Math.min(14, 5 + Math.floor(runT / 120));
+      packClock = 36;
+      const n = Math.min(12, 4 + Math.floor(runT / 60));
       const a0 = rand(0, TAU);
       for (let i = 0; i < n; i++) spawnEnemy('charger', { angle: a0 + i * TAU / n, radius: viewRadius() * 0.82 });
       toast('<b>围猎</b> · 冲锋兽包抄，用冲刺脱身', 1500);
       sfx(160, 0.4, 'square', 0.05, 90);
     }
   }
+  /* --- 星压过载：充满后继续压着，伤害涨、受伤也涨；压满 6 秒自动爆发 --- */
+  if (state === 'playing') {
+    if (ultCharge >= ULT_MAX) {
+      overT = Math.min(OVER_MAX, overT + dt);
+      if (!overTaught && overT > 0.35) {
+        overTaught = true;
+        toast('<b>星压过载</b> · 按 E 提前释放，压满 6 秒自动爆发 · 期间伤害 +60% 受伤 +50%', 2600);
+      }
+      if (overT >= OVER_MAX) burstUlt();
+      if (overT > 0 && Math.random() < dt * 14) addPart(player.x + rand(-20, 20), player.y + rand(-20, 20), [255, 140, 170], 1, 0.8, 2.2);
+    } else overT = 0;
+  }
+
+  /* --- 局内随机事件：55 秒后每 30~42 秒来一次，每次不同，让中段有意外 --- */
+  if (state === 'playing') {
+    if (evTagT > 0) evTagT -= dt;
+    if (goldenT > 0) {
+      goldenT -= dt;
+      if (goldenT <= 0) toast('<b>黄金时刻</b> 结束', 900);
+      else if (Math.random() < dt * 20) {
+        addPart(player.x + rand(-260, 260), player.y - rand(120, 320), [255, 220, 120], 1, 0.7, 2.6);
+      }
+    }
+    if (!bossFight && runT > 55 && runT < 262) {
+      eventClock -= dt;
+      if (eventClock <= 0) {
+        eventClock = rand(30, 42);
+        triggerEvent();
+      }
+    }
+  }
+
+  /* --- 低血心跳：血量低于 30% 时的听觉预警 --- */
+  if (state === 'playing' && player.hp / player.maxHp < 0.30) {
+    beatClock -= dt;
+    if (beatClock <= 0) { beatClock = 0.72; sfx(66, 0.14, 'sine', 0.05, 48); }
+  }
+
   updateSkillHud();
 
   /* --- 子弹 --- */
@@ -2085,6 +2290,7 @@ function updateRun(dt) {
   updateEnemies(dt);
   if (state !== 'playing') return;
   updateGems(dt);
+  compactGems(dt);
   if (state !== 'playing') return;
   updateEffects(dt);
 
@@ -2231,15 +2437,35 @@ function updateGems(dt) {
     g.x += g.vx * dt; g.y += g.vy * dt;
     if (dd < player.r + g.r + 4) {
       gems.splice(i, 1);
-      addPart(g.x, g.y, [90, 240, 255], 3, 0.5, 2);
+      addPart(g.x, g.y, g.color || [90, 240, 255], 3, 0.5, 2);
+      if (g.value >= 4) addText(g.x, g.y - 10, '+' + g.value, g.color, g.value >= 12 ? 15 : 12);
       addXp(g.value);
       if (state !== 'playing') return;
     }
   }
 }
+/* 宝石超量时按网格合并：同格宝石并入一颗，价值相加 —— 后期帧率的主要保障 */
+let gemCompactClock = 0;
+function compactGems(dt) {
+  gemCompactClock -= dt;
+  const cap = coarse ? 95 : 125;               /* 手机屏小，实体上限更紧 */
+  if (gemCompactClock > 0 || gems.length <= cap) return;
+  gemCompactClock = 0.3;
+  const cell = 64, map = new Map(), out = [];
+  for (const g of gems) {
+    const key = ((g.x / cell) | 0) + ',' + ((g.y / cell) | 0);
+    const host = map.get(key);
+    if (host) {
+      host.value += g.value;
+      if (g.r > host.r) { host.r = g.r; host.color = g.color; host.tier = g.tier; }
+    } else { map.set(key, g); out.push(g); }
+  }
+  gems.length = 0;
+  for (const g of out) gems.push(g);
+}
 const MAX_LEVEL = 60;
 function addXp(v) {
-  xp += v;
+  xp += goldenT > 0 ? v * 2 : v;
   while (xp >= xpNeed && state === 'playing') {
     if (level >= MAX_LEVEL) {          /* 满级后每级转为一层星核：全局伤害 +3%，经验需求 ×1.35 */
       coreStacks++;
@@ -2255,7 +2481,7 @@ function addXp(v) {
     }
     xp -= xpNeed;
     level += 1;
-    xpNeed = Math.round(8 + level * 4.4 + Math.pow(level, 1.7) * 0.42);
+    xpNeed = Math.round(7 + level * 3.4 + Math.pow(level, 1.7) * 0.30);
     player.hp = Math.min(player.maxHp + 20, player.hp + 6);
     refreshStats();
     sfx(680 + Math.min(level, 20) * 14, 0.07, 'sine', 0.035, 900);
@@ -2528,15 +2754,25 @@ function drawProj(p) {
   ctx.restore();
 }
 function drawGem(g) {
-  const big = g.value > 1;
-  const col = big ? [255, 212, 90] : [90, 240, 255];
+  const col = g.color || [90, 240, 255];
+  const big = g.value >= 12;
   ctx.save();
   ctx.translate(g.x, g.y);
+  if (big) {
+    ctx.globalAlpha = 0.22 + 0.10 * Math.sin(nowRot * 0.006 + g.phase);
+    ctx.fillStyle = rgba(col, 1);
+    ctx.beginPath(); ctx.arc(0, 0, g.r * 1.9, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
   ctx.rotate(nowRot * 0.002 + g.phase);
-  ctx.fillStyle = rgba(col, 0.95);
+  ctx.fillStyle = rgba(col, 0.96);
   ctx.beginPath();
   ctx.moveTo(0, -g.r); ctx.lineTo(g.r, 0); ctx.lineTo(0, g.r); ctx.lineTo(-g.r, 0);
   ctx.closePath(); ctx.fill();
+  if (big) {
+    ctx.strokeStyle = rgba([255, 255, 255], 0.65);
+    ctx.lineWidth = 1.2; ctx.stroke();
+  }
   ctx.restore();
 }
 let nowRot = 0;
@@ -2669,6 +2905,7 @@ const ui = {
   time: document.getElementById('timeCount'),
   hpBar: document.querySelector('#hpBar > i'),
   xpBar: document.querySelector('#xpBar > i'),
+  get xpFill() { return this.xpBar; },
   hpText: document.getElementById('hpText'),
   xpText: document.getElementById('xpText'),
   comboWrap: document.getElementById('comboWrap'),
@@ -2690,7 +2927,23 @@ function updateSkillHud() {
   if (db) db.classList.toggle('ready', dashCd <= 0);
   const p = clamp(ultCharge / ULT_MAX, 0, 1);
   if (ucd) ucd.style.height = Math.round((1 - p) * 100) + '%';
-  if (ul) ul.textContent = ultCharge >= ULT_MAX ? '星爆 就绪' : ultLock > 0 ? '星爆 冷却' : '星爆 ' + Math.round(p * 100) + '%';
+  if (ul) ul.textContent = overT > 0 ? (OVER_MAX - overT).toFixed(1) + 's'
+    : ultCharge >= ULT_MAX ? '星爆 就绪' : ultLock > 0 ? '星爆 冷却' : '星爆 ' + Math.round(p * 100) + '%';
+  if (ub) ub.classList.toggle('over', overT > 0);
+  if (!evBoxEl) { evBoxEl = document.getElementById('evTag'); evNameEl = document.getElementById('evName'); evLeftEl = document.getElementById('evLeft'); }
+  const evBox = evBoxEl;
+  if (evBox) {
+    let name = '', left = 0, cls = '';
+    if (state === 'playing' && overT > 0) { name = '星压过载 伤害+60% 受伤+50%'; left = OVER_MAX - overT; cls = 'over'; }
+    else if (state === 'playing' && goldenT > 0) { name = '黄金时刻 · 经验 ×2'; left = goldenT; cls = 'gold'; }
+    else if (state === 'playing' && evTagT > 0) { name = evTagMisc; left = evTagT; cls = 'misc'; }
+    if (name) {
+      evBox.className = 'hud evTag on ' + cls;
+      const nEl = evNameEl, lEl = evLeftEl;
+      if (nEl && nEl.textContent !== name) nEl.textContent = name;
+      if (lEl) lEl.textContent = left > 0 ? left.toFixed(1) + 's' : '';
+    } else if (evBox.classList.contains('on')) evBox.className = 'hud evTag';
+  }
   if (ub) { ub.classList.toggle('ready', ultCharge >= ULT_MAX); ub.classList.toggle('locked', ultCharge < ULT_MAX); }
 }
 function updateHud() {
@@ -2701,6 +2954,9 @@ function updateHud() {
   ui.time.textContent = fmtTime(runT);
   ui.hpBar.style.width = clamp(player.hp / player.maxHp * 100, 0, 100) + '%';
   ui.xpBar.style.width = clamp(xp / xpNeed * 100, 0, 100) + '%';
+  const _T = XP_TIERS[xpTierIdx()];
+  ui.xpBar.style.background = 'linear-gradient(90deg,' + rgba(_T.color, 1) + ',' + rgba(_T.color, 0.55) + ')';
+  ui.xpBar.style.boxShadow = '0 0 10px ' + rgba(_T.color, 0.7);
   ui.hpText.textContent = Math.max(0, Math.ceil(player.hp)) + ' / ' + Math.round(player.maxHp);
   ui.xpText.textContent = level >= MAX_LEVEL ? ('星核 ' + coreStacks + ' · ' + Math.round(clamp(xp / xpNeed, 0, 1) * 100) + '%') : (xp + ' / ' + xpNeed);
   if (combo >= 10) {
@@ -2922,9 +3178,11 @@ function resetRun() {
   coreStacks = 0; bonusCoins = 0; dmgLog = []; anchorsDone = {}; altarMode = false;
   weaponLv = 1; evolved = false; passLv = {}; banished.clear();
   rerolls = 3; banishes = 1; reviveUsed = false;
-  fireClock = 0; spawnClock = 0; eliteClock = 14; tideClock = 300; bossClock = 0;
+  fireClock = 0; spawnClock = 0; eliteClock = 14; tideClock = 120; bossClock = 0;
   weapon2Key = null; weapon2Lv = 0; fireClock2 = 0; projTint = null;
-  dashCd = 0; dashT = 0; dashVx = 0; dashVy = 0; ultCharge = 0; packClock = 0; ultLock = 0;
+  marks = { dmg:0, rate:0, spd:0, hp:0 };
+  dashCd = 0; dashT = 0; dashVx = 0; dashVy = 0; ultCharge = 0; packClock = 0; ultLock = 0; bossArmor = 0;
+  overT = 0; overTaught = false; eventClock = 0; eventKind = ''; goldenT = 0; lastEvent = ''; beatClock = 0; evTagT = 0; evTagMisc = '';
   bossSpawned = false; tideNo = 0; novaClock = 1.1;
   for (const ov of [ui.menu, ui.endOv, ui.pauseOv, ui.levelOv]) showOverlay(ov, false);
   document.body.classList.remove('menu-open'); hitstop = 0; hitFlash = 0; orbitAngle = 0;
@@ -2953,7 +3211,7 @@ function startRun() {
   ui.hint.style.opacity = '1';
   clearTimeout(startRun._h);
   startRun._h = setTimeout(() => { ui.hint.style.opacity = '0'; }, 8000);
-  toast(mode === 'endless' ? '无限模式 · 活得越久越难' : '标准模式 · 12:00 迎战母体', 1800);
+  toast(mode === 'endless' ? '无限模式 · 活得越久越难' : '标准模式 · 6 分钟一局，4:40 迎战母体', 1800);
   sfx(520, 0.09, 'triangle', 0.05, 780);
 }
 function pauseGame() {
@@ -3010,11 +3268,15 @@ function endRun(cleared, note) {
   document.getElementById('finalKills').textContent = kills;
   document.getElementById('finalCoins').textContent = '+' + coinGain;
   document.getElementById('finalLevel').textContent = level;
+  const gd = gradeRun(!!cleared);
+  const gl = document.getElementById('gradeLetter'), gt = document.getElementById('gradeTip');
+  if (gl) { gl.textContent = gd.letter; gl.className = gd.cls; }
+  if (gt) gt.textContent = gd.tip;
   toastHide();
   nextGoalText(cleared);
   const noteEl = document.getElementById('endNote');
   const dcfg = DIFFS[diffKey] || { coin: 1 };
-  const killPart = Math.round(kills * 0.55), timePart = Math.round(runT / 60 * 95);
+  const killPart = Math.round(kills * 1.50), timePart = Math.round(runT / 60 * 300);
   const recent = dmgLog.filter(x => runT - x.t <= 6);
   const tally = {};
   for (const x of recent) tally[x.src] = (tally[x.src] || 0) + 1;
@@ -3034,6 +3296,17 @@ function endRun(cleared, note) {
 }
 function victory() { endRun(true, '深渊母体被击溃'); }
 
+/* 结算评级：把「这局打得好不好」说清楚，而不是只有一个通关与否 */
+function gradeRun(cleared) {
+  const kps = kills / Math.max(1, runT);
+  const s = Math.min(35, kps * 1.5) + Math.min(20, maxCombo / 300) + (cleared ? 28 : 0) + Math.min(12, runT / 25);
+  const score = Math.round(s);
+  if (score >= 88) return { letter: 'S', cls: 'gS', tip: '击杀密度 ' + kps.toFixed(1) + '/秒 · 连击 ' + maxCombo + ' —— 这局没留手', score };
+  if (score >= 72) return { letter: 'A', cls: 'gA', tip: '击杀密度 ' + kps.toFixed(1) + '/秒 · 连击 ' + maxCombo + ' —— 再稳一点就是 S', score };
+  if (score >= 55) return { letter: 'B', cls: 'gB', tip: '击杀密度 ' + kps.toFixed(1) + '/秒 · 连击 ' + maxCombo + ' —— 连击别断，评级还会往上走', score };
+  return { letter: 'C', cls: 'gC', tip: '这局打得偏保守：多贴脸、多叠连击，评级只看密度不看时长', score };
+}
+
 /* 结算页钩子：把“差一点”明说出来，下一局才有事可做 */
 function nextGoalText(cleared) {
   const el = document.getElementById('nextGoal');
@@ -3042,6 +3315,7 @@ function nextGoalText(cleared) {
   const goals = [];
   if (cleared) {
     goals.push('已通关：换 <b>噩梦</b> 或 <b>无尽</b> 模式再来一局');
+    if (runT > 300) goals.push('下一局试试 <b>5:00</b> 内破关');
     if (!evolved) goals.push('试试把武器 <b>进化</b>：升满 5 级后再连吃 2 次强化');
   } else {
     if (rec.kills > kills) goals.push('击杀记录 <b>' + rec.kills + '</b>，本局还差 ' + (rec.kills - kills) + ' 个');
@@ -3177,6 +3451,7 @@ function frame(now) {
   }
   const appEl = document.getElementById('app');
   if (appEl) appEl.classList.toggle('run-on', state === 'playing' || state === 'paused');
+  if (appEl) appEl.classList.toggle('over', state === 'playing' && overT > 0);
   if (state === 'playing') {
     updateRun(Math.min(dt, 0.034));
     musicTick(dt);
@@ -3219,7 +3494,7 @@ window.__sb = {
       enemies: enemies.length, projs: projs.length, gems: gems.length, combo, maxCombo,
       passives: Object.assign({}, passLv),
       core: coreStacks, bonus: Math.round(bonusCoins), anchors: Object.keys(anchorsDone),
-      w2: weapon2Key, w2lv: weapon2Lv, dashCd: +dashCd.toFixed(2), ult: Math.round(ultCharge), pack: +packClock.toFixed(1),
+      w2: weapon2Key, w2lv: weapon2Lv, marks: Object.assign({}, marks), dashCd: +dashCd.toFixed(2), ult: Math.round(ultCharge), pack: +packClock.toFixed(1),
       zoom: +cam.zoom.toFixed(3), baseZoom: +cam.baseZoom.toFixed(3),
       bossPh: (enemies.find(e => e.type === 'boss') || {}).ph || 0,
       onScreen: enemies.filter(e => Math.abs(e.x - player.x) < VW / cam.zoom / 2 && Math.abs(e.y - player.y) < VH / cam.zoom / 2).length
@@ -3248,6 +3523,7 @@ window.__sb = {
   },
   give(n) { save.coins += n || 1000; persist(); renderMenu(); },
   god(v) { godMode = v !== false; },
+  log() { return dmgLog.slice(); },
   peek() {
     return { cam: {x: Math.round(cam.x), y: Math.round(cam.y), zoom: +cam.zoom.toFixed(3)},
       player: {x: Math.round(player.x), y: Math.round(player.y)},
